@@ -7,79 +7,144 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <h1>Firefox Policy Generator</h1>
-      <span id="schemaInfo" class="muted">Loading policy reference…</span>
-      <button id="refreshSchema" class="link" type="button" title="Download the newest policy reference from Mozilla">Refresh</button>
-    </div>
-    <div class="controls">
-      <label>Channel
-        <select id="channel">
-          <option value="firefox">Firefox</option>
-          <option value="firefox_esr">Firefox ESR</option>
-          <option value="firefox_enterprise">Firefox Enterprise</option>
-        </select>
-      </label>
-      <label>Version
-        <select id="version"></select>
-      </label>
-      <label class="grow">Search
-        <input id="search" type="search" placeholder="Policy name or description">
-      </label>
-      <label>Category
-        <select id="category"><option value="">All</option></select>
-      </label>
-      <label class="check"><input id="onlySelected" type="checkbox"> Selected only</label>
-    </div>
-  </header>
+  <div class="app">
+    <header class="page-head">
+      <div>
+        <h1>Create Firefox Policy</h1>
+        <div id="subtitle" class="subtitle">Firefox (latest)</div>
+      </div>
+      <div class="head-right">
+        <span id="schemaInfo" class="muted small">Loading policy reference…</span>
+        <button id="refreshSchema" class="btn-link small" type="button" title="Download the newest policy reference from Mozilla">Refresh</button>
+        <button id="importBtn" class="btn-outline" type="button">Import…</button>
+        <input id="importFile" type="file" accept=".json,application/json" hidden>
+      </div>
+    </header>
 
-  <main class="layout">
-    <section>
-      <p id="listSummary" class="muted"></p>
-      <div id="policies" class="policies"></div>
-    </section>
+    <div class="body">
+      <nav class="steps">
+        <button class="step active" data-step="1" type="button"><span class="num">1</span> Select Settings</button>
+        <button class="step" data-step="2" type="button"><span class="num">2</span> Summary</button>
+      </nav>
 
-    <aside class="output">
-      <div class="panel">
-        <h2>Output</h2>
-        <label>Format
-          <select id="format">
-            <option value="unicon">UniconOS (/setup/firefox/policies, no wrapper)</option>
-            <option value="standard">Standard policies.json ({"policies": …})</option>
-          </select>
-        </label>
-        <label>File name
-          <input id="filename" type="text" value="firefox-policies.json">
-        </label>
-        <div class="buttons">
-          <button id="download" type="button" class="primary">Download</button>
-          <button id="copy" type="button">Copy</button>
-          <button id="importBtn" type="button">Import…</button>
-          <button id="clearAll" type="button">Clear all</button>
-          <input id="importFile" type="file" accept=".json,application/json" hidden>
+      <!-- Step 1: select settings -->
+      <section id="step1" class="step-page">
+        <h2>Select Settings</h2>
+        <div class="split">
+          <aside class="cats">
+            <div class="cats-title">View by category</div>
+            <ul id="categories"></ul>
+          </aside>
+          <div class="grid-wrap">
+            <div class="toolbar">
+              <strong id="selCount">0 selected</strong>
+              <label class="chk"><input id="onlySelected" type="checkbox"> View selected only</label>
+              <span class="spacer"></span>
+              <select id="channel" title="Firefox channel">
+                <option value="firefox">Firefox</option>
+                <option value="firefox_esr">Firefox ESR</option>
+                <option value="firefox_enterprise">Firefox Enterprise</option>
+              </select>
+              <select id="version" title="Firefox version"></select>
+              <input id="search" type="search" placeholder="Search" title="Press / to search">
+            </div>
+            <div class="table-scroll">
+              <table class="grid">
+                <thead>
+                  <tr>
+                    <th class="c-check"></th>
+                    <th class="c-exp"></th>
+                    <th class="c-name"><button id="sortBtn" type="button" class="sort">Setting <span id="sortIcon">↑</span></button></th>
+                    <th class="c-value">Current value</th>
+                    <th class="c-actions"></th>
+                  </tr>
+                </thead>
+                <tbody id="rows"></tbody>
+              </table>
+              <p id="emptyMsg" class="empty" hidden>No settings match.</p>
+            </div>
+          </div>
         </div>
-        <div id="messages"></div>
-        <pre id="preview" class="preview"></pre>
-      </div>
-    </aside>
-  </main>
+      </section>
 
-  <template id="policyTpl">
-    <article class="policy">
-      <div class="policy-head">
-        <label class="policy-name"><input type="checkbox" class="enable"> <span class="name"></span></label>
-        <span class="badge category"></span>
-        <span class="badge restart" hidden>Restart required</span>
+      <!-- Step 2: summary -->
+      <section id="step2" class="step-page" hidden>
+        <h2>Summary</h2>
+        <div class="summary">
+          <div class="summary-list">
+            <table class="grid">
+              <thead><tr><th class="c-name">Setting</th><th class="c-value">Value</th><th class="c-actions"></th></tr></thead>
+              <tbody id="summaryRows"></tbody>
+            </table>
+            <p id="summaryEmpty" class="empty" hidden>No settings selected yet. Go back to Select Settings.</p>
+          </div>
+          <div class="output">
+            <div class="box">
+              <label>Format
+                <select id="format">
+                  <option value="unicon">UniconOS (/setup/firefox/policies, no wrapper)</option>
+                  <option value="standard">Standard policies.json ({"policies": …})</option>
+                </select>
+              </label>
+              <label>File name
+                <input id="filename" type="text" value="firefox-policies.json">
+              </label>
+            </div>
+            <div id="messages"></div>
+            <pre id="preview" class="preview"></pre>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="page-foot">
+      <div id="foot1" class="foot-group">
+        <button id="nextBtn" class="btn-primary" type="button">Next</button>
         <span class="spacer"></span>
-        <button type="button" class="link rawToggle" hidden>Edit as JSON</button>
-        <a class="docs" target="_blank" rel="noopener">Docs ↗</a>
+        <button id="clearAll" class="btn-outline" type="button">Clear all</button>
       </div>
-      <p class="desc"></p>
-      <p class="notes muted" hidden></p>
-      <div class="policy-body" hidden></div>
-    </article>
-  </template>
+      <div id="foot2" class="foot-group" hidden>
+        <button id="downloadBtn" class="btn-primary" type="button">Download</button>
+        <button id="copyBtn" class="btn-outline" type="button">Copy</button>
+        <span class="spacer"></span>
+        <button id="backBtn" class="btn-outline" type="button">Back</button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Edit Setting panel -->
+  <div id="editor" class="drawer-backdrop" hidden>
+    <div class="drawer" role="dialog" aria-modal="true" aria-labelledby="edTitle">
+      <header class="page-head">
+        <div>
+          <h1 id="edTitle">Edit Setting</h1>
+          <div id="edName" class="subtitle"></div>
+        </div>
+        <button id="edClose" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </header>
+      <div class="drawer-body">
+        <div id="edValue" class="value-box"></div>
+        <div class="ed-tools">
+          <label class="chk"><input id="edDefault" type="checkbox"> Use default value: not configured (Firefox decides)</label>
+          <button id="edRaw" type="button" class="btn-link small">Edit as JSON</button>
+        </div>
+        <details open class="ed-section">
+          <summary>Description</summary>
+          <div id="edDesc" class="ed-text"></div>
+        </details>
+        <details open class="ed-section">
+          <summary>Applies to the following Firefox versions</summary>
+          <div id="edCompat" class="ed-text"></div>
+        </details>
+      </div>
+      <footer class="page-foot">
+        <div class="foot-group">
+          <button id="edSave" class="btn-primary" type="button">Save</button>
+          <button id="edCancel" class="btn-outline" type="button">Cancel</button>
+        </div>
+      </footer>
+    </div>
+  </div>
 
   <script src="app.js"></script>
 </body>

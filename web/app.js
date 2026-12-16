@@ -4,11 +4,17 @@
 const $ = (id) => document.getElementById(id);
 const DOCS = "https://firefox-admin-docs.mozilla.org/reference/policies/";
 const STORE = "ffpg-state-v1";
+const CHANNELS = [
+  ["firefox", "Firefox"],
+  ["firefox_esr", "Firefox ESR"],
+  ["firefox_enterprise", "Firefox Enterprise"],
+];
 let schema = null;
-let ready = false; // set once saved selections are restored, so startup doesn't overwrite them
 let defs = {};
-const state = { channel: "firefox", version: "latest" };
-const policies = new Map(); // name -> policy editor
+let ready = false; // set once saved selections are restored, so startup doesn't overwrite them
+let uid = 0;
+const state = { channel: "firefox", version: "latest", category: "", sortAsc: true, step: 1 };
+const policies = new Map(); // name -> policy
 const compatRows = []; // { node, el } for version-dependent sub-fields
 
 // ---------- schema helpers ----------
@@ -69,16 +75,28 @@ function compatNote(node) {
   return notes.join(" ").replaceAll("`", "");
 }
 
+const trimVer = (v) => String(v).replace(/(\.0)+$/, "");
+
+function compatLines(node) {
+  const c = node && node["x-compatibility"];
+  if (!c) return ["All versions"];
+  return CHANNELS.map(([key, label]) => {
+    const ch = c[key];
+    if (!ch || ch.version_added === false || ch.version_added == null) return `${label}: not supported`;
+    if (ch.version_removed) return `${label}: ${trimVer(ch.version_added)} until ${trimVer(ch.version_removed)} (removed)`;
+    return `${label}: ${ch.version_added === true ? "all versions" : trimVer(ch.version_added) + " and later"}`;
+  });
+}
+
 // ---------- field builders ----------
 // Every builder returns { el, get(errors, path), set(value) -> boolean }.
-// get returns undefined when nothing should be written.
 
-function buildField(rawNode, example, path) {
+function buildField(rawNode, example, path, top) {
   const node = resolve(rawNode);
   const t = node.type;
   const choices = choicesOf(node);
   if (choices && (t === "string" || t === "number" || t === "integer" || !t)) return selectField(choices, example);
-  if (t === "boolean") return boolField(example);
+  if (t === "boolean") return boolField(example, top);
   if (t === "string") return textField(node, example);
   if (t === "integer" || t === "number") return numberField(t, example);
   if (t === "array") {
@@ -94,21 +112,31 @@ function buildField(rawNode, example, path) {
   return jsonField(node, example);
 }
 
-function boolField(example) {
-  const wrap = document.createElement("label");
-  wrap.className = "bool";
-  const cb = document.createElement("input");
-  cb.type = "checkbox";
-  cb.checked = example === undefined ? true : !!example;
-  const txt = document.createElement("span");
-  const sync = () => (txt.textContent = cb.checked ? "true" : "false");
-  cb.addEventListener("change", sync);
-  sync();
-  wrap.append(cb, txt);
+function boolField(example, top) {
+  const name = "b" + uid++;
+  const box = document.createElement("div");
+  box.className = top ? "radios" : "radios inline";
+  const mk = (val, title, sub) => {
+    const l = document.createElement("label");
+    const r = document.createElement("input");
+    r.type = "radio";
+    r.name = name;
+    r.value = String(val);
+    const s = document.createElement("span");
+    s.textContent = title;
+    l.append(r, s);
+    if (top) { const sm = document.createElement("small"); sm.textContent = sub; l.append(sm); }
+    box.append(l);
+    return r;
+  };
+  const on = mk(true, top ? "Enabled" : "true", "This setting will be set to true.");
+  const off = mk(false, top ? "Disabled" : "false", "This setting will be set to false.");
+  (example === false ? off : on).checked = true;
   return {
-    el: wrap,
-    get: () => cb.checked,
-    set: (v) => { if (typeof v !== "boolean") return false; cb.checked = v; sync(); return true; },
+    el: box,
+    bool: true,
+    get: () => on.checked,
+    set: (v) => { if (typeof v !== "boolean") return false; (v ? on : off).checked = true; return true; },
   };
 }
 
@@ -123,8 +151,11 @@ function selectField(choices, example) {
   });
   const idx = choices.findIndex((c) => c.const === example);
   if (idx >= 0) sel.value = String(idx);
+  const wrap = document.createElement("div");
+  wrap.append(sel);
   return {
-    el: sel,
+    el: wrap,
+    choices,
     get: () => choices[Number(sel.value)].const,
     set: (v) => { const i = choices.findIndex((c) => c.const === v); if (i < 0) return false; sel.value = String(i); return true; },
   };
@@ -135,8 +166,10 @@ function textField(node, example) {
   inp.type = "text";
   if (typeof example === "string") inp.placeholder = example;
   else if (node.format === "moz-url") inp.placeholder = "https://…";
+  const wrap = document.createElement("div");
+  wrap.append(inp);
   return {
-    el: inp,
+    el: wrap,
     get: () => inp.value,
     set: (v) => { if (typeof v !== "string") return false; inp.value = v; return true; },
   };
@@ -147,8 +180,10 @@ function numberField(t, example) {
   inp.type = "number";
   if (t === "integer") inp.step = "1";
   if (typeof example === "number") inp.placeholder = String(example);
+  const wrap = document.createElement("div");
+  wrap.append(inp);
   return {
-    el: inp,
+    el: wrap,
     get: (errors, path) => {
       if (inp.value === "") { errors.push(`${path}: enter a number`); return undefined; }
       return Number(inp.value);
@@ -159,12 +194,12 @@ function numberField(t, example) {
 
 function listField(item, example) {
   const ta = document.createElement("textarea");
-  ta.rows = 3;
+  ta.rows = 4;
   ta.placeholder = Array.isArray(example) && example.length ? example.join("\n") : "One value per line";
   const numeric = item.type === "integer" || item.type === "number";
   const box = document.createElement("div");
   const hint = document.createElement("p");
-  hint.className = "hint muted";
+  hint.className = "hint";
   hint.textContent = "One value per line.";
   box.append(ta, hint);
   return {
@@ -189,7 +224,7 @@ function multiField(choices, example) {
     cb.type = "checkbox";
     if (Array.isArray(example) && example.includes(c.const)) cb.checked = true;
     l.title = c.description || "";
-    l.append(cb, document.createTextNode(c.title ? `${c.title}` : String(c.const)));
+    l.append(cb, document.createTextNode(c.title || String(c.const)));
     box.append(l);
     return cb;
   });
@@ -207,21 +242,22 @@ function multiField(choices, example) {
 function jsonField(node, example) {
   const ta = document.createElement("textarea");
   const fallback = node.type === "array" ? [] : node.type === "boolean" ? true : node.type === "string" ? "" : {};
+  const fit = () => (ta.rows = Math.min(22, Math.max(5, ta.value.split("\n").length + 1)));
   ta.value = JSON.stringify(example !== undefined ? example : fallback, null, 2);
-  ta.rows = Math.min(16, Math.max(4, ta.value.split("\n").length + 1));
+  fit();
   const box = document.createElement("div");
   const hint = document.createElement("p");
-  hint.className = "hint muted";
+  hint.className = "hint";
   hint.textContent = "JSON value. Prefilled with Mozilla's example; edit it to fit.";
   box.append(ta, hint);
   return {
     el: box,
-    textarea: ta,
+    json: true,
     get: (errors, path) => {
       try { const v = JSON.parse(ta.value); ta.classList.remove("invalid"); return v; }
       catch (e) { ta.classList.add("invalid"); errors.push(`${path}: invalid JSON (${e.message})`); return undefined; }
     },
-    set: (v) => { ta.value = JSON.stringify(v, null, 2); ta.rows = Math.min(16, Math.max(4, ta.value.split("\n").length + 1)); return true; },
+    set: (v) => { ta.value = JSON.stringify(v, null, 2); fit(); return true; },
   };
 }
 
@@ -241,21 +277,22 @@ function objectField(node, example, path) {
     const input = document.createElement("div");
     input.className = "row-input";
     const ex = example && typeof example === "object" ? example[key] : undefined;
-    const field = buildField(raw, ex, `${path}.${key}`);
+    const field = buildField(raw, ex, `${path}.${key}`, false);
     input.append(field.el);
     row.append(label, input);
     const descText = [sub.description || sub.title, compatNote(sub)].filter(Boolean).join(" ");
     if (descText) {
       const d = document.createElement("p");
-      d.className = "row-desc muted";
+      d.className = "row-desc";
       d.textContent = descText;
       row.append(d);
     }
     const sync = () => row.classList.toggle("off", !cb.checked);
     cb.addEventListener("change", sync);
     // Typing into a sub-field ticks it automatically.
-    input.addEventListener("input", () => { if (!cb.checked) { cb.checked = true; sync(); } });
-    input.addEventListener("change", () => { if (!cb.checked) { cb.checked = true; sync(); } });
+    const auto = () => { if (!cb.checked) { cb.checked = true; sync(); } };
+    input.addEventListener("input", auto);
+    input.addEventListener("change", auto);
     rows[key] = { cb, field, row, sync };
     compatRows.push({ node: sub, el: row });
     box.append(row);
@@ -285,111 +322,296 @@ function objectField(node, example, path) {
   };
 }
 
-// ---------- policy cards ----------
+// ---------- policies ----------
 function buildPolicy(name, node) {
   const n = resolve(node);
-  const card = document.getElementById("policyTpl").content.firstElementChild.cloneNode(true);
-  const enable = card.querySelector(".enable");
-  const body = card.querySelector(".policy-body");
-  const rawToggle = card.querySelector(".rawToggle");
-  card.querySelector(".name").textContent = name;
-  card.querySelector(".category").textContent = n["x-category"] || "Other";
-  card.querySelector(".restart").hidden = !n["x-restart-required"];
-  card.querySelector(".desc").textContent = n.description || "";
-  const docs = card.querySelector(".docs");
-  docs.href = DOCS + name.toLowerCase() + "/";
-
   const example = Array.isArray(n.examples) ? n.examples[0] : undefined;
-  const form = buildField(n, example, name);
+  const form = buildField(n, example, name, true);
   const raw = jsonField(n, example);
-  body.append(form.el);
-  const isJsonOnly = !!form.textarea;
-  rawToggle.hidden = true;
+  const holder = document.createElement("div");
+  if (!form.bool) {
+    const lbl = document.createElement("span");
+    lbl.className = "field-label";
+    lbl.textContent = "Value:";
+    holder.append(lbl);
+  }
+  const slot = document.createElement("div");
+  slot.append(form.el);
+  holder.append(slot);
 
   const p = {
-    name, node: n, card, enable, form, raw, rawMode: false,
-    haystack: (name + " " + (n.description || "") + " " + (n["x-category"] || "")).toLowerCase(),
+    name, node: n, form, raw, holder, slot,
+    enabled: false, rawMode: false, expanded: false, supported: true,
+    isJsonOnly: !!form.json,
     category: n["x-category"] || "Other",
+    haystack: (name + " " + (n.description || "") + " " + (n["x-category"] || "")).toLowerCase(),
     setRaw(on) {
-      if (on === this.rawMode || isJsonOnly) return;
+      if (on === this.rawMode || this.isJsonOnly) return true;
+      const errs = [];
       if (on) {
-        const errs = [];
         const v = form.get(errs, name);
         if (v !== undefined) raw.set(v);
-        body.replaceChildren(raw.el);
-        rawToggle.textContent = "Use form";
+        slot.replaceChildren(raw.el);
       } else {
-        const errs = [];
         const v = raw.get(errs, name);
-        if (errs.length || !form.set(v)) {
-          showMessages([{ level: "warn", text: `${name}: this value can't be shown in the form, so it stays as JSON.` }]);
-          return;
-        }
-        body.replaceChildren(form.el);
-        rawToggle.textContent = "Edit as JSON";
+        if (errs.length || !form.set(v)) return false;
+        slot.replaceChildren(form.el);
       }
       this.rawMode = on;
+      return true;
     },
     get(errors) { return (this.rawMode ? raw : form).get(errors, name); },
     set(v) {
-      if (!isJsonOnly && !this.rawMode && form.set(v)) return;
-      if (isJsonOnly) { form.set(v); return; }
+      if (this.isJsonOnly) { form.set(v); return; }
+      if (this.rawMode) { raw.set(v); return; }
+      if (form.set(v)) return;
       raw.set(v);
-      if (!this.rawMode) { body.replaceChildren(raw.el); rawToggle.textContent = "Use form"; this.rawMode = true; }
-    },
-    setEnabled(on) {
-      enable.checked = on;
-      card.classList.toggle("on", on);
-      body.hidden = !on;
-      rawToggle.hidden = isJsonOnly || !on;
+      slot.replaceChildren(raw.el);
+      this.rawMode = true;
     },
   };
-
-  enable.addEventListener("change", () => { p.setEnabled(enable.checked); applyFilters(); update(); });
-  rawToggle.addEventListener("click", () => { p.setRaw(!p.rawMode); update(); });
-  card.addEventListener("input", update);
-  card.addEventListener("change", update);
+  buildRow(p);
   return p;
 }
 
-// ---------- filtering ----------
-function applyVersion() {
-  for (const p of policies.values()) {
-    p.supported = supported(p.node);
-    const notes = p.card.querySelector(".notes");
-    const note = compatNote(p.node);
-    notes.textContent = note;
-    notes.hidden = !note;
+function buildRow(p) {
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text) e.textContent = text;
+    return e;
+  };
+  const tr = el("tr", "row");
+  const tdC = el("td", "c-check");
+  const cb = el("input");
+  cb.type = "checkbox";
+  cb.title = "Include this setting";
+  tdC.append(cb);
+
+  const tdE = el("td", "c-exp");
+  const exp = el("button", "exp", "›");
+  exp.type = "button";
+  exp.title = "Show description";
+  tdE.append(exp);
+
+  const tdN = el("td", "c-name");
+  tdN.title = p.name + (p.node.description ? " — " + p.node.description : "");
+  tdN.append(document.createTextNode(p.name));
+  if (p.node["x-restart-required"]) {
+    const tag = el("span", "tag warn", "restart");
+    tag.title = "Firefox must restart for this setting to apply";
+    tdN.append(tag);
   }
-  for (const r of compatRows) r.el.hidden = !supported(r.node);
-  applyFilters();
-  update();
+
+  const tdV = el("td", "c-value");
+  const tdA = el("td", "c-actions");
+  const quick = el("button", "btn-link");
+  quick.type = "button";
+  const edit = el("button", "btn-link", "Edit");
+  edit.type = "button";
+  tdA.append(quick, edit);
+  tr.append(tdC, tdE, tdN, tdV, tdA);
+
+  const detail = el("tr", "detail");
+  detail.hidden = true;
+  const dtd = el("td");
+  dtd.colSpan = 3;
+  const dt = el("div", "detail-text");
+  dtd.append(dt);
+  detail.append(el("td"), el("td"), dtd);
+
+  Object.assign(p, { tr, detail, cb, valueCell: tdV, quick });
+
+  cb.addEventListener("change", () => { p.enabled = cb.checked; changed(); });
+  exp.addEventListener("click", () => {
+    p.expanded = !p.expanded;
+    exp.classList.toggle("open", p.expanded);
+    if (p.expanded) fillDescription(dt, p, true);
+    detail.hidden = !p.expanded;
+  });
+  tdN.addEventListener("dblclick", () => openEditor(p));
+  edit.addEventListener("click", () => openEditor(p));
+  quick.addEventListener("click", () => {
+    // Boolean policies get a one-click Enable / Disable.
+    const now = p.enabled && p.get([]) === true;
+    p.set(!now);
+    p.enabled = true;
+    changed();
+  });
 }
 
-function applyFilters() {
-  const q = $("search").value.trim().toLowerCase();
-  const terms = q.split(/\s+/).filter(Boolean);
-  const cat = $("category").value;
+function fillDescription(box, p, short) {
+  box.replaceChildren();
+  const add = (text, cls) => {
+    const e = document.createElement("p");
+    if (cls) e.className = cls;
+    e.textContent = text;
+    box.append(e);
+  };
+  add(p.node.description || "No description.");
+  const note = compatNote(p.node);
+  if (note) add(note, "muted");
+  if (p.node["x-restart-required"]) add("Firefox must restart for this setting to apply.", "muted");
+  if (short) add("Applies to: " + compatLines(p.node).join(" · "), "muted");
+  const link = document.createElement("a");
+  link.href = DOCS + p.name.toLowerCase() + "/";
+  link.target = "_blank";
+  link.rel = "noopener";
+  link.textContent = "Mozilla documentation for " + p.name + " ↗";
+  const lp = document.createElement("p");
+  lp.append(link);
+  box.append(lp);
+}
+
+function summarize(p) {
+  if (!p.enabled) return { text: "Not configured", title: "" };
+  const errs = [];
+  const v = p.get(errs);
+  if (errs.length) return { text: "Invalid value: " + errs[0], title: errs.join("\n") };
+  let text;
+  if (typeof v === "boolean") text = v ? "Enabled" : "Disabled";
+  else if (typeof v === "string") {
+    const c = p.form.choices && p.form.choices.find((x) => x.const === v);
+    text = c && c.title ? c.title : v === "" ? "(empty)" : v;
+  } else if (typeof v === "number") text = String(v);
+  else if (Array.isArray(v)) text = v.every((x) => typeof x !== "object") ? v.join(", ") || "(empty list)" : `${v.length} entries`;
+  else if (v && typeof v === "object") {
+    const parts = Object.entries(v).map(([k, x]) => (x !== null && typeof x === "object" ? k : `${k}: ${x}`));
+    text = parts.join(", ") || "(no options set)";
+  } else text = JSON.stringify(v);
+  return { text, title: JSON.stringify(v, null, 2) };
+}
+
+function refreshRow(p) {
+  p.cb.checked = p.enabled;
+  p.tr.classList.toggle("on", p.enabled);
+  const s = summarize(p);
+  p.valueCell.textContent = s.text;
+  p.valueCell.title = s.title;
+  const isBool = !!p.form.bool;
+  p.quick.hidden = !isBool;
+  if (isBool) p.quick.textContent = p.enabled && p.get([]) === true ? "Disable" : "Enable";
+}
+
+// ---------- filtering & table ----------
+function applyVersion() {
+  for (const p of policies.values()) p.supported = supported(p.node);
+  for (const r of compatRows) r.el.hidden = !supported(r.node);
+  $("subtitle").textContent = `${channelLabel()} ${versionLabel()}`;
+  renderTable();
+}
+
+function visiblePolicies() {
+  const terms = $("search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const onlySel = $("onlySelected").checked;
-  let shown = 0, total = 0;
-  for (const p of policies.values()) {
-    let vis = p.supported;
-    if (vis) total++;
-    if (vis && onlySel && !p.enable.checked) vis = false;
-    if (vis && cat && p.category !== cat) vis = false;
-    if (vis && terms.length && !terms.every((t) => p.haystack.includes(t))) vis = false;
-    p.card.hidden = !vis;
-    if (vis) shown++;
-  }
-  const selected = [...policies.values()].filter((p) => p.enable.checked).length;
-  $("listSummary").textContent =
-    `Showing ${shown} of ${total} policies available in ${channelLabel()} ${versionLabel()}. ${selected} ticked.`;
+  const list = [...policies.values()].filter((p) =>
+    p.supported &&
+    (!onlySel || p.enabled) &&
+    (!state.category || p.category === state.category) &&
+    terms.every((t) => p.haystack.includes(t)));
+  list.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) * (state.sortAsc ? 1 : -1));
+  return list;
+}
+
+function renderTable() {
+  const list = visiblePolicies();
+  const frag = document.createDocumentFragment();
+  for (const p of list) { refreshRow(p); frag.append(p.tr, p.detail); }
+  $("rows").replaceChildren(frag);
+  $("emptyMsg").hidden = list.length > 0;
+  renderCounts();
+}
+
+function renderCounts() {
+  const sel = [...policies.values()].filter((p) => p.enabled);
+  $("selCount").textContent = `${sel.length} selected`;
+  $("nextBtn").disabled = sel.length === 0;
+  const counts = {};
+  for (const p of sel) counts[p.category] = (counts[p.category] || 0) + 1;
+  const cats = [...new Set([...policies.values()].filter((p) => p.supported).map((p) => p.category))].sort();
+  const items = [["", "All Settings", 0], ...cats.map((c) => [c, c, counts[c] || 0])];
+  $("categories").replaceChildren(...items.map(([key, label, n]) => {
+    const li = document.createElement("li");
+    li.className = key === state.category ? "active" : "";
+    const span = document.createElement("span");
+    span.textContent = label;
+    li.append(span);
+    if (n) { const c = document.createElement("span"); c.className = "count"; c.textContent = n; li.append(c); }
+    li.addEventListener("click", () => { state.category = key; renderTable(); });
+    return li;
+  }));
+}
+
+// Something about the selection or a value changed.
+function changed() {
+  renderTable();
+  if (state.step === 2) renderSummary();
+  save();
 }
 
 const channelLabel = () => $("channel").selectedOptions[0].textContent;
 const versionLabel = () => (state.version === "latest" ? "(latest)" : state.version);
 
-// ---------- output ----------
+// ---------- edit panel ----------
+let editing = null;
+
+function openEditor(p) {
+  editing = { p, wasEnabled: p.enabled, before: p.enabled ? p.get([]) : undefined, wasRaw: p.rawMode };
+  $("edName").textContent = p.name;
+  $("edValue").replaceChildren(p.holder);
+  $("edDefault").checked = false;
+  $("edValue").classList.remove("off");
+  $("edRaw").hidden = p.isJsonOnly;
+  $("edRaw").textContent = p.rawMode ? "Use form" : "Edit as JSON";
+  fillDescription($("edDesc"), p, false);
+  $("edCompat").replaceChildren(...compatLines(p.node).map((t) => { const e = document.createElement("p"); e.textContent = t; return e; }));
+  if ($("edError")) $("edError").remove();
+  $("editor").hidden = false;
+  const first = p.holder.querySelector("input, select, textarea");
+  if (first) first.focus();
+}
+
+function closeEditor() {
+  $("editor").hidden = true;
+  editing = null;
+}
+
+function editorError(text) {
+  let e = $("edError");
+  if (!e) {
+    e = document.createElement("p");
+    e.id = "edError";
+    e.className = "msg error";
+    $("edValue").after(e);
+  }
+  e.textContent = text;
+}
+
+function saveEditor() {
+  const p = editing.p;
+  if ($("edDefault").checked) {
+    p.enabled = false;
+  } else {
+    const errs = [];
+    p.get(errs);
+    if (errs.length) { editorError(errs.join(" · ")); return; }
+    p.enabled = true;
+  }
+  closeEditor();
+  changed();
+}
+
+function cancelEditor() {
+  const { p, wasEnabled, before, wasRaw } = editing;
+  if (wasEnabled && before !== undefined) {
+    if (p.rawMode !== wasRaw) p.setRaw(wasRaw);
+    p.set(before);
+  }
+  closeEditor();
+  changed();
+}
+
+// ---------- summary & output ----------
 function buildOutput() {
   const errors = [];
   const warnings = [];
@@ -397,7 +619,7 @@ function buildOutput() {
   const names = [...policies.keys()].sort((a, b) => a.localeCompare(b));
   for (const name of names) {
     const p = policies.get(name);
-    if (!p.enable.checked) continue;
+    if (!p.enabled) continue;
     if (!p.supported) { warnings.push(name); continue; }
     const v = p.get(errors);
     if (v !== undefined) out[name] = v;
@@ -405,31 +627,68 @@ function buildOutput() {
   return { out, errors, warnings };
 }
 
-function update() {
-  if (!schema) return;
+function outputText() {
   const { out, errors, warnings } = buildOutput();
   const doc = $("format").value === "standard" ? { policies: out } : out;
-  const text = JSON.stringify(doc, null, 2) + "\n";
+  return { text: JSON.stringify(doc, null, 2) + "\n", out, errors, warnings };
+}
+
+function renderSummary() {
+  const { text, out, errors, warnings } = outputText();
+  const rows = [...policies.values()].filter((p) => p.enabled && p.supported)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  $("summaryRows").replaceChildren(...rows.map((p) => {
+    const tr = document.createElement("tr");
+    tr.className = "row";
+    const n = document.createElement("td");
+    n.className = "c-name";
+    n.textContent = p.name;
+    const v = document.createElement("td");
+    v.className = "c-value";
+    const s = summarize(p);
+    v.textContent = s.text;
+    v.title = s.title;
+    const a = document.createElement("td");
+    a.className = "c-actions";
+    const e = document.createElement("button");
+    e.className = "btn-link"; e.type = "button"; e.textContent = "Edit";
+    e.addEventListener("click", () => openEditor(p));
+    const r = document.createElement("button");
+    r.className = "btn-link"; r.type = "button"; r.textContent = "Remove";
+    r.addEventListener("click", () => { p.enabled = false; changed(); });
+    a.append(e, r);
+    tr.append(n, v, a);
+    return tr;
+  }));
+  $("summaryEmpty").hidden = rows.length > 0;
   $("preview").textContent = text;
-  const msgs = [];
-  for (const e of errors) msgs.push({ level: "error", text: e });
-  if (warnings.length) {
-    msgs.push({ level: "warn", text: `Ticked but not available in ${channelLabel()} ${versionLabel()}, so left out: ${warnings.join(", ")}` });
-  }
-  msgs.push({ level: "ok", text: `${Object.keys(out).length} policies in the file.` });
+  const msgs = errors.map((t) => ({ level: "error", text: t }));
+  if (warnings.length) msgs.push({ level: "warn", text: `Selected but not available in ${channelLabel()} ${versionLabel()}, so left out: ${warnings.join(", ")}` });
+  msgs.push({ level: "ok", text: `${Object.keys(out).length} settings in the file.` });
   showMessages(msgs);
-  save();
-  return text;
 }
 
 function showMessages(list) {
-  const box = $("messages");
-  box.replaceChildren(...list.map((m) => {
+  $("messages").replaceChildren(...list.map((m) => {
     const p = document.createElement("p");
     p.className = "msg " + m.level;
     p.textContent = m.text;
     return p;
   }));
+}
+
+function goStep(n) {
+  state.step = n;
+  $("step1").hidden = n !== 1;
+  $("step2").hidden = n !== 2;
+  $("foot1").hidden = n !== 1;
+  $("foot2").hidden = n !== 2;
+  document.querySelectorAll(".step").forEach((b) => {
+    const s = Number(b.dataset.step);
+    b.classList.toggle("active", s === n);
+    b.classList.toggle("done", s < n);
+  });
+  if (n === 2) renderSummary();
 }
 
 // ---------- import / persistence ----------
@@ -438,22 +697,25 @@ function importPolicies(obj, { quiet = false } = {}) {
   const data = obj.policies && typeof obj.policies === "object" && !Array.isArray(obj.policies) ? obj.policies : obj;
   const unknown = [];
   let count = 0;
-  for (const p of policies.values()) p.setEnabled(false);
+  for (const p of policies.values()) p.enabled = false;
   for (const [name, value] of Object.entries(data)) {
     const p = policies.get(name);
     if (!p) { unknown.push(name); continue; }
     p.set(value);
-    p.setEnabled(true);
+    p.enabled = true;
     count++;
   }
-  applyFilters();
-  update();
   if (!quiet) {
-    const msgs = [{ level: "ok", text: `Imported ${count} policies.` }];
-    if (unknown.length) msgs.unshift({ level: "warn", text: `Not in Mozilla's reference, skipped: ${unknown.join(", ")}` });
-    const unsupported = [...policies.values()].filter((p) => p.enable.checked && !p.supported).map((p) => p.name);
-    if (unsupported.length) msgs.unshift({ level: "warn", text: `Imported but not available in ${channelLabel()} ${versionLabel()}: ${unsupported.join(", ")}` });
-    showMessages(msgs);
+    $("onlySelected").checked = true;
+    state.category = "";
+  }
+  changed();
+  if (!quiet) {
+    const unsupported = [...policies.values()].filter((p) => p.enabled && !p.supported).map((p) => p.name);
+    const lines = [`Imported ${count} settings.`];
+    if (unknown.length) lines.push(`Not in Mozilla's reference, skipped: ${unknown.join(", ")}.`);
+    if (unsupported.length) lines.push(`Not available in ${channelLabel()} ${versionLabel()} (pick another version to see them): ${unsupported.join(", ")}.`);
+    alert(lines.join("\n\n"));
   }
 }
 
@@ -468,33 +730,12 @@ function save() {
   } catch (_) { /* storage may be unavailable */ }
 }
 
-function restore() {
-  try {
-    const s = JSON.parse(localStorage.getItem(STORE) || "null");
-    if (!s) return;
-    if (s.format) $("format").value = s.format;
-    if (s.filename) $("filename").value = s.filename;
-    if (s.channel) { state.channel = s.channel; $("channel").value = s.channel; }
-    fillVersions(s.version);
-    if (s.policies && Object.keys(s.policies).length) importPolicies(s.policies, { quiet: true });
-  } catch (_) { /* ignore broken saved state */ }
-}
-
 // ---------- setup ----------
 function fillVersions(keep) {
   const sel = $("version");
-  sel.replaceChildren();
-  const latest = document.createElement("option");
-  latest.value = "latest";
-  latest.textContent = "Latest";
-  sel.append(latest);
-  for (const v of versionsFor(state.channel)) {
-    const o = document.createElement("option");
-    o.value = String(v);
-    o.textContent = String(v);
-    sel.append(o);
-  }
-  sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "latest";
+  sel.replaceChildren(new Option("Latest", "latest"));
+  for (const v of versionsFor(state.channel)) sel.append(new Option(String(v), String(v)));
+  sel.value = [...sel.options].some((o) => o.value === String(keep)) ? String(keep) : "latest";
   state.version = sel.value;
 }
 
@@ -506,7 +747,7 @@ async function loadSchema(refresh) {
   const err = res.headers.get("X-Schema-Error");
   const data = await res.json();
   let info = source === "live"
-    ? `Live reference from Mozilla${commit ? " (Firefox source " + commit.slice(0, 7) + ")" : ""}`
+    ? `Live reference from Mozilla${commit ? " (" + commit.slice(0, 7) + ")" : ""}`
     : "Built-in copy of the reference (offline)";
   if (err) info += ` · could not download the latest: ${err}`;
   info += ` · ${Object.keys(data.properties).length} policies`;
@@ -515,41 +756,24 @@ async function loadSchema(refresh) {
 }
 
 function render(data) {
-  // Keep what is ticked when the schema is reloaded.
   let previous = null;
   if (policies.size) previous = buildOutput().out;
   schema = data;
   defs = data.definitions || {};
   policies.clear();
   compatRows.length = 0;
-  const list = $("policies");
-  list.replaceChildren();
-  const cats = new Set();
-  const names = Object.keys(data.properties).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
-  for (const name of names) {
-    const p = buildPolicy(name, data.properties[name]);
-    policies.set(name, p);
-    cats.add(p.category);
-    list.append(p.card);
-  }
-  const catSel = $("category");
-  const keepCat = catSel.value;
-  catSel.replaceChildren(new Option("All", ""));
-  for (const c of [...cats].sort()) catSel.append(new Option(c, c));
-  catSel.value = keepCat;
+  for (const name of Object.keys(data.properties)) policies.set(name, buildPolicy(name, data.properties[name]));
   fillVersions(state.version);
   applyVersion();
   if (previous) importPolicies(previous, { quiet: true });
 }
 
 function download() {
-  const text = update();
-  if (text === undefined) return;
+  const { text } = outputText();
   let name = $("filename").value.trim() || "firefox-policies.json";
   if (!name.toLowerCase().endsWith(".json")) name += ".json";
-  const blob = new Blob([text], { type: "application/json" });
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
+  a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
   a.download = name;
   document.body.append(a);
   a.click();
@@ -557,56 +781,81 @@ function download() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+async function importFile(file) {
+  try { importPolicies(JSON.parse(await file.text())); }
+  catch (err) { alert(`Could not import ${file.name}: ${err.message}`); }
+}
+
 function wire() {
   $("channel").addEventListener("change", () => {
     state.channel = $("channel").value;
     fillVersions(state.version);
     applyVersion();
+    save();
   });
-  $("version").addEventListener("change", () => { state.version = $("version").value; applyVersion(); });
-  $("search").addEventListener("input", applyFilters);
-  $("category").addEventListener("change", applyFilters);
-  $("onlySelected").addEventListener("change", applyFilters);
-  $("format").addEventListener("change", update);
+  $("version").addEventListener("change", () => { state.version = $("version").value; applyVersion(); save(); });
+  $("search").addEventListener("input", renderTable);
+  $("onlySelected").addEventListener("change", renderTable);
+  $("sortBtn").addEventListener("click", () => {
+    state.sortAsc = !state.sortAsc;
+    $("sortIcon").textContent = state.sortAsc ? "↑" : "↓";
+    renderTable();
+  });
+  $("format").addEventListener("change", () => { renderSummary(); save(); });
   $("filename").addEventListener("change", save);
-  $("download").addEventListener("click", download);
-  $("copy").addEventListener("click", async () => {
-    const text = update();
-    try { await navigator.clipboard.writeText(text); showMessages([{ level: "ok", text: "Copied to the clipboard." }]); }
+  $("nextBtn").addEventListener("click", () => goStep(2));
+  $("backBtn").addEventListener("click", () => goStep(1));
+  document.querySelectorAll(".step").forEach((b) => b.addEventListener("click", () => goStep(Number(b.dataset.step))));
+  $("downloadBtn").addEventListener("click", download);
+  $("copyBtn").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(outputText().text); showMessages([{ level: "ok", text: "Copied to the clipboard." }]); }
     catch (e) { showMessages([{ level: "error", text: "Could not copy: " + e.message }]); }
   });
+  $("clearAll").addEventListener("click", () => {
+    if (!confirm("Clear every selected setting?")) return;
+    for (const p of policies.values()) p.enabled = false;
+    changed();
+  });
   $("importBtn").addEventListener("click", () => $("importFile").click());
-  $("importFile").addEventListener("change", async (e) => {
+  $("importFile").addEventListener("change", (e) => {
     const file = e.target.files[0];
     e.target.value = "";
-    if (!file) return;
-    try { importPolicies(JSON.parse(await file.text())); }
-    catch (err) { showMessages([{ level: "error", text: `Could not import ${file.name}: ${err.message}` }]); }
-  });
-  $("clearAll").addEventListener("click", () => {
-    if (!confirm("Untick every policy?")) return;
-    for (const p of policies.values()) p.setEnabled(false);
-    applyFilters();
-    update();
+    if (file) importFile(file);
   });
   $("refreshSchema").addEventListener("click", async () => {
     try { render(await loadSchema(true)); }
     catch (e) { $("schemaInfo").textContent = "Could not load the reference: " + e.message; }
   });
+
+  // Edit panel
+  $("edSave").addEventListener("click", saveEditor);
+  $("edCancel").addEventListener("click", cancelEditor);
+  $("edClose").addEventListener("click", cancelEditor);
+  $("editor").addEventListener("click", (e) => { if (e.target === $("editor")) cancelEditor(); });
+  $("edDefault").addEventListener("change", () => $("edValue").classList.toggle("off", $("edDefault").checked));
+  $("edRaw").addEventListener("click", () => {
+    const p = editing.p;
+    if (!p.setRaw(!p.rawMode)) { editorError("This value can't be shown in the form, so it stays as JSON."); return; }
+    $("edRaw").textContent = p.rawMode ? "Use form" : "Edit as JSON";
+  });
+
   // Drag and drop a policy file anywhere to import it.
   document.addEventListener("dragover", (e) => e.preventDefault());
-  document.addEventListener("drop", async (e) => {
+  document.addEventListener("drop", (e) => {
     e.preventDefault();
     const file = e.dataTransfer.files[0];
-    if (!file) return;
-    try { importPolicies(JSON.parse(await file.text())); }
-    catch (err) { showMessages([{ level: "error", text: `Could not import ${file.name}: ${err.message}` }]); }
+    if (file) importFile(file);
   });
-  // "/" focuses search, Escape clears it.
+
   document.addEventListener("keydown", (e) => {
     const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
+    if (!$("editor").hidden) {
+      if (e.key === "Escape") cancelEditor();
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) saveEditor();
+      return;
+    }
     if (e.key === "/" && !typing) { e.preventDefault(); $("search").focus(); }
-    if (e.key === "Escape" && document.activeElement === $("search")) { $("search").value = ""; applyFilters(); }
+    if (e.key === "Escape" && document.activeElement === $("search")) { $("search").value = ""; renderTable(); }
   });
 }
 
@@ -616,13 +865,15 @@ function wire() {
     const data = await loadSchema(false);
     schema = data;
     defs = data.definitions || {};
-    const saved = JSON.parse(localStorage.getItem(STORE) || "null");
-    if (saved && saved.channel) { state.channel = saved.channel; $("channel").value = saved.channel; }
-    if (saved && saved.version) state.version = saved.version;
+    const saved = JSON.parse(localStorage.getItem(STORE) || "null") || {};
+    if (saved.channel) { state.channel = saved.channel; $("channel").value = saved.channel; }
+    if (saved.version) state.version = saved.version;
+    if (saved.format) $("format").value = saved.format;
+    if (saved.filename) $("filename").value = saved.filename;
     render(data);
-    restore();
+    if (saved.policies && Object.keys(saved.policies).length) importPolicies(saved.policies, { quiet: true });
     ready = true;
-    update();
+    save();
   } catch (e) {
     $("schemaInfo").textContent = "Could not load the policy reference: " + e.message;
   }

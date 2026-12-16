@@ -48,21 +48,27 @@ The program starts a small web server on your own computer (`http://127.0.0.1:87
 
 ## Build a policy file
 
-1. **Pick the target.** Choose the *Channel* (Firefox, Firefox ESR or Firefox Enterprise) and the *Version* your devices run, or *Latest*. Only policies and options that exist in that version are shown, and only those end up in the file.
-2. **Find policies.** Type in *Search* (press `/` to jump there, `Esc` to clear). Every word must match the name, description or category. Use *Category* to narrow further.
-3. **Tick and fill in.** Tick a policy to include it. Policies with settings open a form:
-   - tick each sub-option you want, or just start typing in it;
-   - lists take one value per line;
-   - complex policies (for example `ExtensionSettings` or `Preferences`) open as JSON, prefilled with Mozilla's example for you to edit.
-   *Edit as JSON* switches any ticked policy to raw JSON, and *Use form* switches back.
-4. **Review.** Tick *Selected only* to see just what you have ticked. Untick it to see everything again. The *Output* panel shows the file live, and flags errors such as invalid JSON.
-5. **Save.** Choose the *Format*, set the *File name*, and click **Download** (or **Copy**).
+The screen works like a policy editor in a management console: two steps on the left, **Select Settings** and **Summary**.
 
-Each policy has a *Docs ↗* link to Mozilla's page for it, and a *Restart required* badge where Firefox must restart to apply it.
+### 1. Select Settings
+
+- **Target version:** use the two drop-downs in the toolbar to choose the *channel* (Firefox, Firefox ESR or Firefox Enterprise) and the *version* your devices run, or *Latest*. Only settings and options that exist in that version are listed and exported.
+- **Find settings:** pick a category under *View by category*, or type in *Search* (press `/` to jump there, `Esc` to clear). Click *Setting* in the table header to sort A–Z or Z–A.
+- **Read about a setting:** click `›` on a row to expand its description, which versions it applies to, and a link to Mozilla's documentation.
+- **Select settings:**
+  - tick the box on a row to include it with its default value;
+  - on on/off settings, click **Enable** or **Disable** for a one-click choice;
+  - click **Edit** (or double-click the name) to open **Edit Setting**. It has *Enabled / Disabled* for on/off settings, a form for settings with options, or a JSON box prefilled with Mozilla's example for complex settings like `ExtensionSettings` and `Preferences`. *Edit as JSON* switches any setting to raw JSON. *Use default value* leaves the setting out. **Save** keeps your changes and **Cancel** throws them away.
+- **Review:** the toolbar shows how many settings are selected, and each category shows its count. Tick **View selected only** to see just your selection, and untick it to see everything again.
+- **Next** goes to the summary. **Clear all** removes the whole selection.
+
+### 2. Summary
+
+Lists every selected setting with its value, with **Edit** and **Remove** on each row. On the right, choose the *Format* and *File name* and check the file preview, then click **Download** (or **Copy**). Errors such as invalid JSON are shown above the preview.
 
 ### Import an earlier file
 
-Click **Import…** or drag a `.json` file onto the page. Both formats are accepted (with or without the `"policies"` wrapper). The ticked policies and their values are loaded, and anything not in Mozilla's reference, or not available in the selected version, is listed in the Output panel.
+Click **Import…** at the top right, or drag a `.json` file onto the page. Both formats are accepted (with or without the `"policies"` wrapper). The settings and their values are loaded and the list switches to *View selected only*. Anything not in Mozilla's reference, or not available in the selected version, is reported.
 
 Your current selection is also saved in the browser and comes back the next time you start the program.
 
