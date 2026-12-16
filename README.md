@@ -44,6 +44,16 @@ chmod +x firefox-policy-generator-*-linux-*
 ./firefox-policy-generator-*-linux-*
 ```
 
+### Download status and firewalls
+
+While the program downloads Mozilla's policy reference, a bar at the top shows the progress. If the download fails, for example because a firewall or proxy blocks `raw.githubusercontent.com`, the bar explains the likely cause in plain language (blocked connection, DNS failure, HTTPS inspection, proxy login, time-out), shows the technical error under *Details and how to fix it*, and has a **Retry** button. The program then keeps working with its built-in copy of the reference.
+
+Behind a proxy, set `HTTPS_PROXY` before starting, for example:
+
+```bash
+HTTPS_PROXY=http://proxy.example:8080 ./firefox-policy-generator-*-darwin-*
+```
+
 The program starts a small web server on your own computer (`http://127.0.0.1:8765`) and opens it in your browser. Nothing is sent anywhere except the download of Mozilla's policy reference from GitHub. Close the window or press **Ctrl+C** to quit.
 
 ## Build a policy file
@@ -107,6 +117,7 @@ You can deploy several files to `/setup/firefox/policies/`. They are merged in a
 ```
 -addr string     address to listen on (default "127.0.0.1:8765"; port 0 picks a free port)
 -no-browser      do not open a web browser automatically
+-schema-url      where to download policies-schema.json from (for a local mirror)
 -offline         use the built-in copy of the policy reference instead of downloading it
 -version         print the version and exit
 ```

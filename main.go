@@ -9,7 +9,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -18,7 +17,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"runtime"
-	"sync"
 	"time"
 )
 
@@ -27,81 +25,15 @@ var version = "dev"
 
 const defaultAddr = "127.0.0.1:8765"
 
-const (
-	schemaURL = "https://raw.githubusercontent.com/mozilla/enterprise-admin-reference/main/schema/policies-schema.json"
-	sourceURL = "https://raw.githubusercontent.com/mozilla/enterprise-admin-reference/main/schema/.source.json"
-)
-
 //go:embed web
 var webFS embed.FS
-
-//go:embed schema/policies-schema.json
-var embeddedSchema []byte
-
-type schemaCache struct {
-	mu        sync.Mutex
-	data      []byte
-	source    string // "live" or "embedded"
-	commit    string
-	fetchedAt time.Time
-	fetchErr  string
-}
-
-func (c *schemaCache) get(offline, refresh bool) schemaCache {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.data != nil && !refresh {
-		return schemaCache{data: c.data, source: c.source, commit: c.commit, fetchedAt: c.fetchedAt, fetchErr: c.fetchErr}
-	}
-	c.fetchErr = ""
-	if !offline {
-		data, err := fetch(schemaURL)
-		if err == nil && json.Valid(data) {
-			c.data, c.source, c.fetchedAt = data, "live", time.Now()
-			c.commit = ""
-			if src, err := fetch(sourceURL); err == nil {
-				var s struct {
-					Commit string `json:"commit"`
-				}
-				if json.Unmarshal(src, &s) == nil {
-					c.commit = s.Commit
-				}
-			}
-			return schemaCache{data: c.data, source: c.source, commit: c.commit, fetchedAt: c.fetchedAt}
-		}
-		if err == nil {
-			err = errors.New("downloaded schema is not valid JSON")
-		}
-		c.fetchErr = err.Error()
-		log.Printf("could not fetch live schema, using the built-in copy: %v", err)
-	}
-	c.data, c.source, c.commit, c.fetchedAt = embeddedSchema, "embedded", "", time.Time{}
-	return schemaCache{data: c.data, source: c.source, fetchErr: c.fetchErr}
-}
-
-func fetch(url string) ([]byte, error) {
-	client := &http.Client{Timeout: 20 * time.Second}
-	req, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", "firefox-policy-generator/"+version)
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: %s", url, resp.Status)
-	}
-	return io.ReadAll(io.LimitReader(resp.Body, 32<<20))
-}
 
 func main() {
 	addr := flag.String("addr", defaultAddr, "address to listen on (port 0 picks a free port)")
 	noBrowser := flag.Bool("no-browser", false, "do not open a web browser automatically")
 	offline := flag.Bool("offline", false, "do not download the latest schema; use the copy built into this program")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	flag.StringVar(&schemaURL, "schema-url", defaultSchemaURL, "where to download the policy reference (policies-schema.json) from")
 	flag.Parse()
 
 	if *showVersion {
@@ -123,15 +55,22 @@ func main() {
 		files.ServeHTTP(w, r)
 	})
 	mux.HandleFunc("/api/schema", func(w http.ResponseWriter, r *http.Request) {
-		s := cache.get(*offline, r.URL.Query().Get("refresh") == "1")
+		res := cache.get(*offline, r.URL.Query().Get("refresh") == "1")
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("X-Schema-Source", s.source)
-		w.Header().Set("X-Schema-Commit", s.commit)
-		if s.fetchErr != "" {
-			w.Header().Set("X-Schema-Error", s.fetchErr)
+		w.Header().Set("X-Schema-Source", res.source)
+		w.Header().Set("X-Schema-Commit", res.commit)
+		if res.fetchErr != "" {
+			w.Header().Set("X-Schema-Error", res.fetchErr)
 		}
-		w.Write(s.data)
+		w.Write(res.data)
+	})
+	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		s := cache.Status()
+		s.Offline = s.Offline || *offline
+		json.NewEncoder(w).Encode(s)
 	})
 	mux.HandleFunc("/api/info", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -149,6 +88,9 @@ func main() {
 	}
 	url := "http://" + ln.Addr().String() + "/"
 	srv := &http.Server{Handler: localOnly(mux), ReadHeaderTimeout: 10 * time.Second}
+
+	// Start downloading the policy reference now, so the page has it sooner.
+	go cache.get(*offline, false)
 
 	fmt.Printf("Firefox Policy Generator %s\n", version)
 	fmt.Printf("Open %s in your browser. Press Ctrl+C to quit.\n", url)
