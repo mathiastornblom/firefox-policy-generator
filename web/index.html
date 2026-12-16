@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Firefox Policy Generator</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>Firefox Policy Generator</h1>
+      <span id="schemaInfo" class="muted">Loading policy reference…</span>
+      <button id="refreshSchema" class="link" type="button" title="Download the newest policy reference from Mozilla">Refresh</button>
+    </div>
+    <div class="controls">
+      <label>Channel
+        <select id="channel">
+          <option value="firefox">Firefox</option>
+          <option value="firefox_esr">Firefox ESR</option>
+          <option value="firefox_enterprise">Firefox Enterprise</option>
+        </select>
+      </label>
+      <label>Version
+        <select id="version"></select>
+      </label>
+      <label class="grow">Search
+        <input id="search" type="search" placeholder="Policy name or description">
+      </label>
+      <label>Category
+        <select id="category"><option value="">All</option></select>
+      </label>
+      <label class="check"><input id="onlySelected" type="checkbox"> Selected only</label>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section>
+      <p id="listSummary" class="muted"></p>
+      <div id="policies" class="policies"></div>
+    </section>
+
+    <aside class="output">
+      <div class="panel">
+        <h2>Output</h2>
+        <label>Format
+          <select id="format">
+            <option value="unicon">UniconOS (/setup/firefox/policies, no wrapper)</option>
+            <option value="standard">Standard policies.json ({"policies": …})</option>
+          </select>
+        </label>
+        <label>File name
+          <input id="filename" type="text" value="firefox-policies.json">
+        </label>
+        <div class="buttons">
+          <button id="download" type="button" class="primary">Download</button>
+          <button id="copy" type="button">Copy</button>
+          <button id="importBtn" type="button">Import…</button>
+          <button id="clearAll" type="button">Clear all</button>
+          <input id="importFile" type="file" accept=".json,application/json" hidden>
+        </div>
+        <div id="messages"></div>
+        <pre id="preview" class="preview"></pre>
+      </div>
+    </aside>
+  </main>
+
+  <template id="policyTpl">
+    <article class="policy">
+      <div class="policy-head">
+        <label class="policy-name"><input type="checkbox" class="enable"> <span class="name"></span></label>
+        <span class="badge category"></span>
+        <span class="badge restart" hidden>Restart required</span>
+        <span class="spacer"></span>
+        <button type="button" class="link rawToggle" hidden>Edit as JSON</button>
+        <a class="docs" target="_blank" rel="noopener">Docs ↗</a>
+      </div>
+      <p class="desc"></p>
+      <p class="notes muted" hidden></p>
+      <div class="policy-body" hidden></div>
+    </article>
+  </template>
+
+  <script src="app.js"></script>
+</body>
+</html>

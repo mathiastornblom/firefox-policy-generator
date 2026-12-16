@@ -1,0 +1,4 @@
+/dist/
+/firefox-policy-generator
+*.exe
+.DS_Store

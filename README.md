@@ -1,0 +1,141 @@
+# Firefox Policy Generator
+
+A small, single-file program for Windows, macOS and Linux that helps administrators build Firefox enterprise policy files with tickboxes instead of hand-written JSON.
+
+It reads Mozilla's official policy reference ([firefox-admin-docs.mozilla.org](https://firefox-admin-docs.mozilla.org/reference/policies/), source: [mozilla/enterprise-admin-reference](https://github.com/mozilla/enterprise-admin-reference)) every time it starts, so new policies show up without updating the program. A copy of the reference is built in, so it also works offline.
+
+The output is ready for **UniconOS / Unicon eLux** (`/setup/firefox/policies/`) or as a standard Firefox `policies.json`.
+
+## Download
+
+Go to the [latest release](https://github.com/mathiastornblom/firefox-policy-generator/releases/latest) and download the file for your system:
+
+| System | File |
+| --- | --- |
+| Windows (most PCs) | `firefox-policy-generator-<version>-windows-amd64.exe` |
+| Windows on ARM | `firefox-policy-generator-<version>-windows-arm64.exe` |
+| macOS, Apple silicon (M1 and later) | `firefox-policy-generator-<version>-darwin-arm64` |
+| macOS, Intel | `firefox-policy-generator-<version>-darwin-amd64` |
+| Linux, x86-64 | `firefox-policy-generator-<version>-linux-amd64` |
+| Linux, ARM64 | `firefox-policy-generator-<version>-linux-arm64` |
+
+`SHA256SUMS.txt` in each release lists the checksums.
+
+There is nothing to install. The program is one file.
+
+## Start it
+
+**Windows:** double-click the `.exe`. If SmartScreen warns about an unknown publisher, choose *More info* → *Run anyway* (the binaries are not code-signed).
+
+**macOS:** in Terminal:
+
+```bash
+chmod +x firefox-policy-generator-*-darwin-*
+xattr -d com.apple.quarantine firefox-policy-generator-*-darwin-*
+./firefox-policy-generator-*-darwin-*
+```
+
+The `xattr` line is needed once, because the binary is not signed by Apple.
+
+**Linux:**
+
+```bash
+chmod +x firefox-policy-generator-*-linux-*
+./firefox-policy-generator-*-linux-*
+```
+
+The program starts a small web server on your own computer (`http://127.0.0.1:8765`) and opens it in your browser. Nothing is sent anywhere except the download of Mozilla's policy reference from GitHub. Close the window or press **Ctrl+C** to quit.
+
+## Build a policy file
+
+1. **Pick the target.** Choose the *Channel* (Firefox, Firefox ESR or Firefox Enterprise) and the *Version* your devices run, or *Latest*. Only policies and options that exist in that version are shown, and only those end up in the file.
+2. **Find policies.** Type in *Search* (press `/` to jump there, `Esc` to clear). Every word must match the name, description or category. Use *Category* to narrow further.
+3. **Tick and fill in.** Tick a policy to include it. Policies with settings open a form:
+   - tick each sub-option you want, or just start typing in it;
+   - lists take one value per line;
+   - complex policies (for example `ExtensionSettings` or `Preferences`) open as JSON, prefilled with Mozilla's example for you to edit.
+   *Edit as JSON* switches any ticked policy to raw JSON, and *Use form* switches back.
+4. **Review.** Tick *Selected only* to see just what you have ticked. Untick it to see everything again. The *Output* panel shows the file live, and flags errors such as invalid JSON.
+5. **Save.** Choose the *Format*, set the *File name*, and click **Download** (or **Copy**).
+
+Each policy has a *Docs ↗* link to Mozilla's page for it, and a *Restart required* badge where Firefox must restart to apply it.
+
+### Import an earlier file
+
+Click **Import…** or drag a `.json` file onto the page. Both formats are accepted (with or without the `"policies"` wrapper). The ticked policies and their values are loaded, and anything not in Mozilla's reference, or not available in the selected version, is listed in the Output panel.
+
+Your current selection is also saved in the browser and comes back the next time you start the program.
+
+### Output formats
+
+- **UniconOS** (default): the policies without a wrapper, as Unicon's documentation requires:
+
+  ```json
+  {
+    "DisableTelemetry": true
+  }
+  ```
+
+- **Standard `policies.json`**: the format Firefox reads from its `distribution` folder on Windows, macOS and Linux:
+
+  ```json
+  {
+    "policies": {
+      "DisableTelemetry": true
+    }
+  }
+  ```
+
+## Deploy to UniconOS (Unicon eLux)
+
+From [Unicon's documentation](https://docs.citrix.com/us/en/unicon-elux-scout/2609/admin_guides/introduction/app_definition/browser/browser_config_firefox.html):
+
+1. In the Scout Console, open **Advanced device configuration → Files** for the devices.
+2. Add the downloaded `.json` file as the source, with destination `/setup/firefox/policies/<name>.json`, for example `/setup/firefox/policies/custom_A.json`.
+3. Restart the devices. The file is transferred and applied at startup.
+
+You can deploy several files to `/setup/firefox/policies/`. They are merged in alphabetical order, and for the same policy the file whose name sorts later wins (`B` overrides `A`).
+
+## Command-line options
+
+```
+-addr string     address to listen on (default "127.0.0.1:8765"; port 0 picks a free port)
+-no-browser      do not open a web browser automatically
+-offline         use the built-in copy of the policy reference instead of downloading it
+-version         print the version and exit
+```
+
+If port 8765 is taken, the program picks a free port and prints the address.
+
+## Build from source
+
+Needs [Go](https://go.dev/dl/) 1.24 or newer.
+
+```bash
+go build -o firefox-policy-generator .
+```
+
+Cross-compile for another system, for example Windows:
+
+```bash
+GOOS=windows GOARCH=amd64 go build -o firefox-policy-generator.exe .
+```
+
+To refresh the built-in offline copy of the reference:
+
+```bash
+curl -fsSL -o schema/policies-schema.json https://raw.githubusercontent.com/mozilla/enterprise-admin-reference/main/schema/policies-schema.json
+```
+
+## Releases
+
+Releases are built by GitHub Actions (`.github/workflows/release.yml`). Pushing a tag that starts with `v` builds binaries for Windows, macOS and Linux (amd64 and arm64), bundles the newest policy reference as the offline copy, and publishes them on the Releases page:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+## License
+
+MIT, see [LICENSE](LICENSE). The bundled `schema/policies-schema.json` comes from Mozilla's enterprise-admin-reference and keeps its own license (MPL 2.0).
