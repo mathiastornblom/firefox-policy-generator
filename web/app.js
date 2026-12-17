@@ -135,6 +135,7 @@ function boolField(example, top) {
   return {
     el: box,
     bool: true,
+    def: example !== false,
     get: () => on.checked,
     set: (v) => { if (typeof v !== "boolean") return false; (v ? on : off).checked = true; return true; },
   };
@@ -420,9 +421,14 @@ function buildRow(p) {
   dtd.append(dt);
   detail.append(el("td"), el("td"), dtd);
 
-  Object.assign(p, { tr, detail, cb, valueCell: tdV, quick });
+  Object.assign(p, { tr, detail, cb, valueCell: tdV, actions: tdA, quick });
 
-  cb.addEventListener("change", () => { p.enabled = cb.checked; changed(); });
+  cb.addEventListener("change", () => {
+    p.enabled = cb.checked;
+    // Ticking an on/off setting starts it at its default value.
+    if (p.enabled && p.form.bool) p.set(p.form.def);
+    changed();
+  });
   exp.addEventListener("click", () => {
     p.expanded = !p.expanded;
     exp.classList.toggle("open", p.expanded);
@@ -432,10 +438,8 @@ function buildRow(p) {
   tdN.addEventListener("dblclick", () => openEditor(p));
   edit.addEventListener("click", () => openEditor(p));
   quick.addEventListener("click", () => {
-    // Boolean policies get a one-click Enable / Disable.
-    const now = p.enabled && p.get([]) === true;
-    p.set(!now);
-    p.enabled = true;
+    // Boolean policies flip between Enabled and Disabled in one click.
+    p.set(p.get([]) !== true);
     changed();
   });
 }
@@ -490,7 +494,10 @@ function refreshRow(p) {
   p.valueCell.title = s.title;
   const isBool = !!p.form.bool;
   p.quick.hidden = !isBool;
-  if (isBool) p.quick.textContent = p.enabled && p.get([]) === true ? "Disable" : "Enable";
+  // Actions show only on selected rows.
+  // A boolean's quick button offers the opposite of the current value.
+  p.actions.classList.toggle("off", !p.enabled);
+  if (isBool) p.quick.textContent = p.get([]) === true ? "Disable" : "Enable";
 }
 
 // ---------- filtering & table ----------
@@ -545,7 +552,7 @@ function renderCounts() {
 // Something about the selection or a value changed.
 function changed() {
   renderTable();
-  if (state.step === 2) renderSummary();
+  renderSummary();
   save();
 }
 
