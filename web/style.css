@@ -131,21 +131,12 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .c-check { width: 42px; text-align: center !important; }
 .c-exp { width: 28px; }
 .c-name { width: 46%; }
-.c-actions { width: 210px; text-align: right !important; white-space: nowrap; }
+.c-actions { width: 150px; text-align: right !important; white-space: nowrap; }
 .grid td.c-name, .grid td.c-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .grid td.c-value { color: var(--muted); }
 .grid tr.on td.c-value { color: var(--text); }
 .c-actions .btn-link { margin-left: .9rem; }
-.quick { display: inline-flex; vertical-align: middle; }
-.quick[hidden] { display: none; }
-.btn-quick {
-  font: inherit; font-size: .85em; line-height: 1.4; padding: .05rem .55rem; cursor: pointer;
-  background: transparent; color: var(--accent); border: 1.5px solid var(--accent);
-}
-.btn-quick:first-child { border-radius: 4px 0 0 4px; }
-.btn-quick + .btn-quick { border-left-width: 0; border-radius: 0 4px 4px 0; }
-.btn-quick:hover { background: var(--hover); }
-.btn-quick.active, .btn-quick.active:hover { background: var(--accent); color: var(--accent-text); cursor: default; }
+.c-actions.off { visibility: hidden; }
 .sort { background: none; border: none; font-weight: 600; cursor: pointer; padding: 0; }
 .exp { background: none; border: 1px solid transparent; cursor: pointer; width: 22px; height: 22px; border-radius: 3px; color: var(--text); transition: transform .12s; }
 .exp:hover { border-color: var(--border); }

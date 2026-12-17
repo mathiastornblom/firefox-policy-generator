@@ -135,6 +135,7 @@ function boolField(example, top) {
   return {
     el: box,
     bool: true,
+    def: example !== false,
     get: () => on.checked,
     set: (v) => { if (typeof v !== "boolean") return false; (v ? on : off).checked = true; return true; },
   };
@@ -405,18 +406,8 @@ function buildRow(p) {
 
   const tdV = el("td", "c-value");
   const tdA = el("td", "c-actions");
-  // On/off settings get one-click Enable and Disable buttons.
-  const quick = el("span", "quick");
-  const mkQuick = (value, label) => {
-    const b = el("button", "btn-quick", label);
-    b.type = "button";
-    b.title = `Include this setting and set it to ${label.toLowerCase()}`;
-    b.addEventListener("click", () => setQuick(p, value));
-    return b;
-  };
-  const qOn = mkQuick(true, "Enable");
-  const qOff = mkQuick(false, "Disable");
-  quick.append(qOn, qOff);
+  const quick = el("button", "btn-link");
+  quick.type = "button";
   const edit = el("button", "btn-link", "Edit");
   edit.type = "button";
   tdA.append(quick, edit);
@@ -430,9 +421,14 @@ function buildRow(p) {
   dtd.append(dt);
   detail.append(el("td"), el("td"), dtd);
 
-  Object.assign(p, { tr, detail, cb, valueCell: tdV, quick, qOn, qOff });
+  Object.assign(p, { tr, detail, cb, valueCell: tdV, actions: tdA, quick });
 
-  cb.addEventListener("change", () => { p.enabled = cb.checked; changed(); });
+  cb.addEventListener("change", () => {
+    p.enabled = cb.checked;
+    // Ticking an on/off setting starts it at its default value.
+    if (p.enabled && p.form.bool) p.set(p.form.def);
+    changed();
+  });
   exp.addEventListener("click", () => {
     p.expanded = !p.expanded;
     exp.classList.toggle("open", p.expanded);
@@ -441,15 +437,11 @@ function buildRow(p) {
   });
   tdN.addEventListener("dblclick", () => openEditor(p));
   edit.addEventListener("click", () => openEditor(p));
-}
-
-// Tick an on/off setting and give it this value. Clicking the button that is
-// already active leaves the setting as it is; unticking still removes it.
-function setQuick(p, value) {
-  if (p.enabled && p.get([]) === value) return;
-  p.set(value);
-  p.enabled = true;
-  changed();
+  quick.addEventListener("click", () => {
+    // Boolean policies flip between Enabled and Disabled in one click.
+    p.set(p.get([]) !== true);
+    changed();
+  });
 }
 
 function fillDescription(box, p, short) {
@@ -502,13 +494,10 @@ function refreshRow(p) {
   p.valueCell.title = s.title;
   const isBool = !!p.form.bool;
   p.quick.hidden = !isBool;
-  if (isBool) {
-    const v = p.enabled ? p.get([]) : undefined;
-    for (const [b, on] of [[p.qOn, v === true], [p.qOff, v === false]]) {
-      b.classList.toggle("active", on);
-      b.setAttribute("aria-pressed", String(on));
-    }
-  }
+  // Actions show only on selected rows.
+  // A boolean's quick button offers the opposite of the current value.
+  p.actions.classList.toggle("off", !p.enabled);
+  if (isBool) p.quick.textContent = p.get([]) === true ? "Disable" : "Enable";
 }
 
 // ---------- filtering & table ----------
