@@ -69,6 +69,7 @@ The screen works like a policy editor in a management console: two steps on the 
   - tick the box on a row to include it with its default value;
   - on on/off settings, click **Enable** or **Disable** for a one-click choice;
   - click **Edit** (or double-click the name) to open **Edit Setting**. It has *Enabled / Disabled* for on/off settings, a form for settings with options, or a JSON box prefilled with Mozilla's example for complex settings like `ExtensionSettings` and `Preferences`. *Edit as JSON* switches any setting to raw JSON. *Use default value* leaves the setting out. **Save** keeps your changes and **Cancel** throws them away.
+- **Conflicting settings:** some settings have no effect while another setting is selected, for example *Bookmarks* when *ManagedBookmarks* is set, *AppAutoUpdate* or *AppUpdateURL* when *DisableAppUpdate* is Enabled, or *DisableFirefoxAccounts* when *DisableAccounts* is set. Such a row is greyed out with a padlock and can't be ticked. Hover over it to see which setting blocks it and why. A setting you had already selected stays selected but greyed, so you can untick it or change the other setting, and the Summary warns about every selected setting Firefox would ignore.
 - **Review:** the toolbar shows how many settings are selected, and each category shows its count. Tick **View selected only** to see just your selection, and untick it to see everything again.
 - **Next** goes to the summary. **Clear all** removes the whole selection.
 
@@ -111,6 +112,10 @@ From [Unicon's documentation](https://docs.citrix.com/us/en/unicon-elux-scout/26
 3. Restart the devices. The file is transferred and applied at startup.
 
 You can deploy several files to `/setup/firefox/policies/`. They are merged in alphabetical order, and for the same policy the file whose name sorts later wins (`B` overrides `A`).
+
+### How conflicts are found
+
+The conflict rules are worked out each time the policy reference is loaded, from a live download or the built-in copy, so a newer reference brings its own rules. The program reads the description and notes of every policy and its fields, looking for sentences such as "Use 'X' instead", "This policy has no effect if X is set to false", "X takes precedence and this policy is ignored" and "This policy supersedes X". A few conflicts that Mozilla documents on its policy pages but not in the reference (for example the update policies under *DisableAppUpdate*) are kept in a short list in `conflicts.go`, and each is used only when both policies exist in the loaded reference. Rules that only apply to some extensions, fields or sites are left out, so a lock always means the whole setting is ignored.
 
 ## Command-line options
 

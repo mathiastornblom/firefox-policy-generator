@@ -136,6 +136,16 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .grid td.c-value { color: var(--muted); }
 .grid tr.on td.c-value { color: var(--text); }
 .c-actions .btn-link { margin-left: .9rem; }
+/* A setting that another selected setting switches off. */
+.grid tr.row.locked td { color: var(--muted); }
+.grid tr.row.locked td.c-value, .grid tr.row.locked td.c-check { opacity: .55; }
+.lock { display: inline-flex; vertical-align: -1px; margin-right: .4rem; color: var(--warn); }
+.lock[hidden] { display: none; }
+.grid tr.row.locked input[type=checkbox]:disabled { cursor: not-allowed; }
+.lock-tip { position: fixed; z-index: 50; max-width: 26rem; background: var(--side); color: var(--text); border: 1px solid var(--warn); border-radius: 4px; padding: .55rem .75rem; box-shadow: 0 4px 14px rgba(0,0,0,.18); font-size: .82rem; pointer-events: none; }
+.lock-tip strong { color: var(--warn); font-weight: 600; display: block; }
+.lock-tip p { margin: .4rem 0 0; color: var(--muted); }
+.lock-tip[hidden] { display: none; }
 .sort { background: none; border: none; font-weight: 600; cursor: pointer; padding: 0; }
 .exp { background: none; border: 1px solid transparent; cursor: pointer; width: 22px; height: 22px; border-radius: 3px; color: var(--text); transition: transform .12s; }
 .exp:hover { border-color: var(--border); }

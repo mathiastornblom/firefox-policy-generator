@@ -396,7 +396,10 @@ function buildRow(p) {
 
   const tdN = el("td", "c-name");
   tdN.title = p.name + (p.node.description ? " — " + p.node.description : "");
-  tdN.append(document.createTextNode(p.name));
+  const lock = el("span", "lock");
+  lock.innerHTML = LOCK_SVG;
+  lock.hidden = true;
+  tdN.append(lock, document.createTextNode(p.name));
   if (p.node["x-restart-required"]) {
     const tag = el("span", "tag warn", "restart");
     tag.title = "Firefox must restart for this setting to apply";
@@ -420,9 +423,16 @@ function buildRow(p) {
   dtd.append(dt);
   detail.append(el("td"), el("td"), dtd);
 
-  Object.assign(p, { tr, detail, cb, valueCell: tdV, quick });
+  Object.assign(p, { tr, detail, cb, lock, nameCell: tdN, dt, valueCell: tdV, quick });
+  tr.addEventListener("mouseenter", (e) => showLockTip(p, e));
+  tr.addEventListener("mousemove", moveLockTip);
+  tr.addEventListener("mouseleave", hideLockTip);
 
-  cb.addEventListener("change", () => { p.enabled = cb.checked; changed(); });
+  cb.addEventListener("change", () => {
+    if (cb.checked && lockHits(p).length) { cb.checked = false; return; }
+    p.enabled = cb.checked;
+    changed();
+  });
   exp.addEventListener("click", () => {
     p.expanded = !p.expanded;
     exp.classList.toggle("open", p.expanded);
@@ -452,6 +462,9 @@ function fillDescription(box, p, short) {
   const note = compatNote(p.node);
   if (note) add(note, "muted");
   if (p.node["x-restart-required"]) add("Firefox must restart for this setting to apply.", "muted");
+  const hits = lockHits(p);
+  if (hits.length) add(lockMessage(hits), "msg warn");
+  else if (p.node.locks) add("Has no effect when: " + p.node.locks.map(lockCondition).join(" · "), "muted");
   if (short) add("Applies to: " + compatLines(p.node).join(" · "), "muted");
   const link = document.createElement("a");
   link.href = DOCS + p.name.toLowerCase() + "/";
@@ -491,7 +504,67 @@ function refreshRow(p) {
   const isBool = !!p.form.bool;
   p.quick.hidden = !isBool;
   if (isBool) p.quick.textContent = p.enabled && p.get([]) === true ? "Disable" : "Enable";
+  // A setting that another selected setting switches off is greyed out and locked.
+  // It can still be unticked or edited if it was selected before the conflict.
+  const locked = lockHits(p).length > 0;
+  const wasLocked = p.tr.classList.contains("locked");
+  p.tr.classList.toggle("locked", locked);
+  p.lock.hidden = !locked;
+  p.cb.disabled = locked && !p.enabled;
+  p.cb.title = locked && !p.enabled ? "Locked by a conflicting setting" : "Include this setting";
+  if (locked) p.valueCell.title = "";
+  p.nameCell.title = locked ? "" : p.name + (p.node.description ? " — " + p.node.description : "");
+  if (p.expanded && locked !== wasLocked) fillDescription(p.dt, p, true);
 }
+
+// ---------- conflicts ----------
+// The server reads from Mozilla's policy reference which settings make others
+// have no effect (node.locks). A lock is active when the winning setting is
+// selected and, for value rules, has that value.
+const LOCK_SVG = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M8 1a3.5 3.5 0 0 0-3.5 3.5V7H4a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1h-.5V4.5A3.5 3.5 0 0 0 8 1Zm-2 3.5a2 2 0 1 1 4 0V7H6V4.5Z"/></svg>';
+
+function lockHits(p) {
+  if (!p.node.locks) return [];
+  return p.node.locks.filter((l) => {
+    const c = policies.get(l.by);
+    if (!c || !c.enabled || !c.supported) return false;
+    if (l.when === "set") return true;
+    const errs = [];
+    const v = c.get(errs);
+    return !errs.length && JSON.stringify(v) === JSON.stringify(l.value);
+  });
+}
+
+function lockCondition(l) {
+  if (l.when === "set") return `${l.by} is set`;
+  const c = policies.get(l.by);
+  const text = c ? summarize({ enabled: true, form: c.form, get: () => l.value }).text : JSON.stringify(l.value);
+  return `${l.by} is ${text}`;
+}
+
+function lockMessage(hits) {
+  return `No effect: ${hits.map(lockCondition).join(" and ")}, so Firefox ignores this setting.`;
+}
+
+let lockTip = null;
+function showLockTip(p, e) {
+  const hits = lockHits(p);
+  if (!hits.length) return;
+  if (!lockTip) { lockTip = el("div", "lock-tip"); lockTip.setAttribute("role", "tooltip"); document.body.append(lockTip); }
+  lockTip.replaceChildren(el("strong", null, lockMessage(hits)));
+  for (const h of hits) lockTip.append(el("p", null, h.reason));
+  lockTip.hidden = false;
+  moveLockTip(e);
+}
+function moveLockTip(e) {
+  if (!lockTip || lockTip.hidden) return;
+  const pad = 14, w = lockTip.offsetWidth, h = lockTip.offsetHeight;
+  const x = Math.min(e.clientX + pad, window.innerWidth - w - 8);
+  const y = e.clientY + pad + h > window.innerHeight ? e.clientY - h - pad : e.clientY + pad;
+  lockTip.style.left = `${Math.max(8, x)}px`;
+  lockTip.style.top = `${Math.max(8, y)}px`;
+}
+function hideLockTip() { if (lockTip) lockTip.hidden = true; }
 
 // ---------- filtering & table ----------
 function applyVersion() {
@@ -643,6 +716,16 @@ function renderSummary() {
     const n = document.createElement("td");
     n.className = "c-name";
     n.textContent = p.name;
+    if (lockHits(p).length) {
+      tr.classList.add("locked");
+      const lk = el("span", "lock");
+      lk.innerHTML = LOCK_SVG;
+      n.prepend(lk);
+      n.append(el("span", "tag warn", "no effect"));
+      tr.addEventListener("mouseenter", (e) => showLockTip(p, e));
+      tr.addEventListener("mousemove", moveLockTip);
+      tr.addEventListener("mouseleave", hideLockTip);
+    }
     const v = document.createElement("td");
     v.className = "c-value";
     const s = summarize(p);
@@ -663,6 +746,8 @@ function renderSummary() {
   $("summaryEmpty").hidden = rows.length > 0;
   $("preview").textContent = text;
   const msgs = errors.map((t) => ({ level: "error", text: t }));
+  const locked = rows.filter((p) => lockHits(p).length);
+  if (locked.length) msgs.push({ level: "warn", text: `${locked.length} selected setting(s) have no effect because another selected setting overrides them: ${locked.map((p) => `${p.name} (by ${lockHits(p).map((h) => h.by).join(", ")})`).join(", ")}. Firefox ignores them; remove them or change the other setting.` });
   if (warnings.length) msgs.push({ level: "warn", text: `Selected but not available in ${channelLabel()} ${versionLabel()}, so left out: ${warnings.join(", ")}` });
   msgs.push({ level: "ok", text: `${Object.keys(out).length} settings in the file.` });
   showMessages(msgs);

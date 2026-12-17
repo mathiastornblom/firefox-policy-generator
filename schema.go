@@ -48,7 +48,7 @@ type DownloadStatus struct {
 }
 
 type schemaResult struct {
-	data     []byte
+	data     []byte // the reference with a "locks" list added to each policy (see conflicts.go)
 	source   string // "live" or "embedded"
 	commit   string
 	fetchErr string
@@ -89,7 +89,7 @@ func (c *schemaCache) get(offline, refresh bool) schemaResult {
 					}
 				}
 				log.Printf("downloaded the policy reference (%d policies, %.1f MB) in %s", n, float64(downloaded.Load())/1e6, time.Since(start).Round(time.Millisecond))
-				c.res = &schemaResult{data: data, source: "live", commit: commit}
+				c.res = &schemaResult{data: withLocks(data), source: "live", commit: commit}
 				c.setStatus(func(s *DownloadStatus) {
 					s.State, s.Finished, s.Commit, s.Policies = "live", time.Now(), commit, n
 				})
@@ -100,7 +100,7 @@ func (c *schemaCache) get(offline, refresh bool) schemaResult {
 		log.Printf("could not download the policy reference, using the built-in copy: %s (%v)", reason, err)
 	}
 	n, _ := countPolicies(embeddedSchema)
-	c.res = &schemaResult{data: embeddedSchema, source: "embedded", fetchErr: reason}
+	c.res = &schemaResult{data: withLocks(embeddedSchema), source: "embedded", fetchErr: reason}
 	c.setStatus(func(s *DownloadStatus) {
 		s.State, s.Offline, s.URL, s.Finished = "embedded", offline, schemaURL, time.Now()
 		s.Reason, s.Detail, s.Policies = reason, detail, n
