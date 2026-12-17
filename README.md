@@ -67,7 +67,7 @@ The screen works like a policy editor in a management console: two steps on the 
 - **Read about a setting:** click `›` on a row to expand its description, which versions it applies to, and a link to Mozilla's documentation.
 - **Select settings:**
   - tick the box on a row to include it with its default value;
-  - on on/off settings, click **Enable** or **Disable** for a one-click choice;
+  - on on/off settings, click **Enable** or **Disable** to tick the setting and set it in one click. The active choice is highlighted; clicking it again changes nothing, and unticking the box removes the setting;
   - click **Edit** (or double-click the name) to open **Edit Setting**. It has *Enabled / Disabled* for on/off settings, a form for settings with options, or a JSON box prefilled with Mozilla's example for complex settings like `ExtensionSettings` and `Preferences`. *Edit as JSON* switches any setting to raw JSON. *Use default value* leaves the setting out. **Save** keeps your changes and **Cancel** throws them away.
 - **Review:** the toolbar shows how many settings are selected, and each category shows its count. Tick **View selected only** to see just your selection, and untick it to see everything again.
 - **Next** goes to the summary. **Clear all** removes the whole selection.

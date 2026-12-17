@@ -405,8 +405,18 @@ function buildRow(p) {
 
   const tdV = el("td", "c-value");
   const tdA = el("td", "c-actions");
-  const quick = el("button", "btn-link");
-  quick.type = "button";
+  // On/off settings get one-click Enable and Disable buttons.
+  const quick = el("span", "quick");
+  const mkQuick = (value, label) => {
+    const b = el("button", "btn-quick", label);
+    b.type = "button";
+    b.title = `Include this setting and set it to ${label.toLowerCase()}`;
+    b.addEventListener("click", () => setQuick(p, value));
+    return b;
+  };
+  const qOn = mkQuick(true, "Enable");
+  const qOff = mkQuick(false, "Disable");
+  quick.append(qOn, qOff);
   const edit = el("button", "btn-link", "Edit");
   edit.type = "button";
   tdA.append(quick, edit);
@@ -420,7 +430,7 @@ function buildRow(p) {
   dtd.append(dt);
   detail.append(el("td"), el("td"), dtd);
 
-  Object.assign(p, { tr, detail, cb, valueCell: tdV, quick });
+  Object.assign(p, { tr, detail, cb, valueCell: tdV, quick, qOn, qOff });
 
   cb.addEventListener("change", () => { p.enabled = cb.checked; changed(); });
   exp.addEventListener("click", () => {
@@ -431,13 +441,15 @@ function buildRow(p) {
   });
   tdN.addEventListener("dblclick", () => openEditor(p));
   edit.addEventListener("click", () => openEditor(p));
-  quick.addEventListener("click", () => {
-    // Boolean policies get a one-click Enable / Disable.
-    const now = p.enabled && p.get([]) === true;
-    p.set(!now);
-    p.enabled = true;
-    changed();
-  });
+}
+
+// Tick an on/off setting and give it this value. Clicking the button that is
+// already active leaves the setting as it is; unticking still removes it.
+function setQuick(p, value) {
+  if (p.enabled && p.get([]) === value) return;
+  p.set(value);
+  p.enabled = true;
+  changed();
 }
 
 function fillDescription(box, p, short) {
@@ -490,7 +502,13 @@ function refreshRow(p) {
   p.valueCell.title = s.title;
   const isBool = !!p.form.bool;
   p.quick.hidden = !isBool;
-  if (isBool) p.quick.textContent = p.enabled && p.get([]) === true ? "Disable" : "Enable";
+  if (isBool) {
+    const v = p.enabled ? p.get([]) : undefined;
+    for (const [b, on] of [[p.qOn, v === true], [p.qOff, v === false]]) {
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
+    }
+  }
 }
 
 // ---------- filtering & table ----------
@@ -545,7 +563,7 @@ function renderCounts() {
 // Something about the selection or a value changed.
 function changed() {
   renderTable();
-  if (state.step === 2) renderSummary();
+  renderSummary();
   save();
 }
 
