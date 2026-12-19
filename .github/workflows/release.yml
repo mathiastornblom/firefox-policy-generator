@@ -32,6 +32,18 @@ jobs:
             https://raw.githubusercontent.com/mozilla/enterprise-admin-reference/main/schema/policies-schema.json
           python3 -c "import json; json.load(open('schema/policies-schema.json'))"
 
+      # Keeps the copy in the repository when the community repository can't be
+      # reached or has no Firefox templates. The tests then check every bundled
+      # template against the policy reference.
+      - name: Bundle the newest community templates as the offline copy
+        run: |
+          if curl -fsSL -o /tmp/community.json https://raw.githubusercontent.com/mathiastornblom/browser-policy-templates/main/firefox/index.json \
+            && python3 -c "import json, sys; sys.exit(not json.load(open('/tmp/community.json'))['templates'])"; then
+            cp /tmp/community.json community/firefox.json
+          else
+            echo "::warning::Could not get the community templates; using the copy in the repository."
+          fi
+
       - name: Test
         run: go vet ./... && go test ./...
 

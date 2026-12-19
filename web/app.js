@@ -4,6 +4,8 @@
 const $ = (id) => document.getElementById(id);
 const DOCS = "https://firefox-admin-docs.mozilla.org/reference/policies/";
 const STORE = "ffpg-state-v1";
+const TOUR_KEY = "ffpg-tour-v1"; // set once the guided tour was shown
+const SOURCES_KEY = "ffpg-template-sources"; // template repositories added in the page
 const CHANNELS = [
   ["firefox", "Firefox"],
   ["firefox_esr", "Firefox ESR"],
@@ -86,6 +88,111 @@ function compatLines(node) {
     if (ch.version_removed) return `${label}: ${trimVer(ch.version_added)} until ${trimVer(ch.version_removed)} (removed)`;
     return `${label}: ${ch.version_added === true ? "all versions" : trimVer(ch.version_added) + " and later"}`;
   });
+}
+
+// ---------- value checks ----------
+const isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+
+const settings = (n) => `${n} setting${n === 1 ? "" : "s"}`;
+
+// same compares two JSON values; the order of keys in objects doesn't matter.
+function same(a, b) {
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => same(x, b[i]));
+  if (isObj(a) && isObj(b)) {
+    const ka = Object.keys(a);
+    return ka.length === Object.keys(b).length && ka.every((k) => k in b && same(a[k], b[k]));
+  }
+  return a === b;
+}
+
+const TYPE_TEXT = { boolean: "true or false", string: "text", number: "a number", integer: "a whole number", array: "a list", object: "a JSON object" };
+
+function hasType(v, type) {
+  switch (type) {
+    case "boolean": return typeof v === "boolean" || v === 0 || v === 1; // Firefox takes 0 and 1 too
+    case "string": return typeof v === "string";
+    case "number": return typeof v === "number";
+    case "integer": return Number.isInteger(v);
+    case "array": return Array.isArray(v);
+    case "object": return isObj(v);
+    default: return true;
+  }
+}
+
+// checkValue says why a value doesn't fit Mozilla's reference, or returns "".
+// Names the reference doesn't have inside an object are allowed, as in Firefox.
+function checkValue(rawNode, value, path = "") {
+  const node = resolve(rawNode);
+  const at = path ? path + " " : "";
+  let v = value;
+  if (typeof v === "string" && node.contentMediaType === "application/json") {
+    try { v = JSON.parse(v); } catch (_) { return `${at}must be valid JSON`; }
+  }
+  const types = [node.type].flat().filter(Boolean);
+  if (types.length && !types.some((t) => hasType(v, t))) return `${at}must be ${types.map((t) => TYPE_TEXT[t] || t).join(" or ")}`;
+  const choices = choicesOf(node);
+  if (choices) {
+    if (!choices.some((c) => same(c.const, v))) return `${at}must be one of ${choices.map((c) => JSON.stringify(c.const)).join(", ")}`;
+  } else {
+    for (const alt of [node.anyOf, node.oneOf]) {
+      if (!Array.isArray(alt) || !alt.length) continue;
+      const errs = alt.map((n) => checkValue(n, v, path));
+      if (errs.every(Boolean)) return errs[0];
+    }
+  }
+  if (typeof v === "string") {
+    if (node.maxLength !== undefined && v.length > node.maxLength) return `${at}is too long`;
+    if (node.minLength !== undefined && v.length < node.minLength) return `${at}must not be empty`;
+    if (node.format === "moz-url") { try { new URL(v); } catch (_) { return `${at}must be a full web address`; } }
+    if (node.pattern && !new RegExp(node.pattern).test(v)) return `${at}has the wrong form`;
+  }
+  if (Array.isArray(v)) {
+    if (node.minItems !== undefined && v.length < node.minItems) return `${at}needs at least ${node.minItems} value(s)`;
+    if (isObj(node.items)) {
+      for (let i = 0; i < v.length; i++) {
+        const e = checkValue(node.items, v[i], `${path}[${i + 1}]`);
+        if (e) return e;
+      }
+    }
+  }
+  if (isObj(v)) {
+    for (const k of node.required || []) if (!(k in v)) return `${at}needs ${k}`;
+    for (const [k, x] of Object.entries(v)) {
+      const sub = path ? `${path}.${k}` : k;
+      let hit = false;
+      if (node.properties && Object.hasOwn(node.properties, k)) {
+        hit = true;
+        const e = checkValue(node.properties[k], x, sub);
+        if (e) return e;
+      }
+      for (const [re, n] of Object.entries(node.patternProperties || {})) {
+        if (hit || !new RegExp(re).test(k)) continue;
+        hit = true;
+        const e = checkValue(n, x, sub);
+        if (e) return e;
+      }
+      if (!hit && node.additionalProperties === false) return `${at}has no option ${k}`;
+      if (!hit && isObj(node.additionalProperties)) {
+        const e = checkValue(node.additionalProperties, x, sub);
+        if (e) return e;
+      }
+    }
+  }
+  return "";
+}
+
+// missingParts lists the options inside a value that the chosen version doesn't have.
+function missingParts(rawNode, v, path) {
+  const node = resolve(rawNode);
+  if (!isObj(v) || !node.properties) return [];
+  const out = [];
+  for (const [k, x] of Object.entries(v)) {
+    if (!Object.hasOwn(node.properties, k)) continue;
+    const sub = resolve(node.properties[k]);
+    if (!supported(sub)) out.push(`${path}.${k}`);
+    else out.push(...missingParts(sub, x, `${path}.${k}`));
+  }
+  return out;
 }
 
 // ---------- field builders ----------
@@ -341,7 +448,7 @@ function buildPolicy(name, node) {
 
   const p = {
     name, node: n, form, raw, holder, slot,
-    enabled: false, rawMode: false, expanded: false, supported: true,
+    enabled: false, review: false, rawMode: false, expanded: false, supported: true,
     isJsonOnly: !!form.json,
     category: n["x-category"] || "Other",
     haystack: (name + " " + (n.description || "") + " " + (n["x-category"] || "")).toLowerCase(),
@@ -406,6 +513,11 @@ function buildRow(p) {
     tdN.append(tag);
   }
 
+  const review = el("span", "tag review", "check value");
+  review.title = "This value came from a template as an example. Edit it to fit your environment.";
+  review.hidden = true;
+  tdN.append(review);
+
   const tdV = el("td", "c-value");
   const tdA = el("td", "c-actions");
   const quick = el("button", "btn-link");
@@ -423,7 +535,7 @@ function buildRow(p) {
   dtd.append(dt);
   detail.append(el("td"), el("td"), dtd);
 
-  Object.assign(p, { tr, detail, cb, lock, nameCell: tdN, dt, valueCell: tdV, quick });
+  Object.assign(p, { tr, detail, cb, lock, reviewTag: review, nameCell: tdN, dt, valueCell: tdV, quick });
   tr.addEventListener("mouseenter", (e) => showLockTip(p, e));
   tr.addEventListener("mousemove", moveLockTip);
   tr.addEventListener("mouseleave", hideLockTip);
@@ -446,6 +558,7 @@ function buildRow(p) {
     const now = p.enabled && p.get([]) === true;
     p.set(!now);
     p.enabled = true;
+    p.review = false;
     changed();
   });
 }
@@ -498,6 +611,7 @@ function summarize(p) {
 function refreshRow(p) {
   p.cb.checked = p.enabled;
   p.tr.classList.toggle("on", p.enabled);
+  p.reviewTag.hidden = !(p.enabled && p.review);
   const s = summarize(p);
   p.valueCell.textContent = s.text;
   p.valueCell.title = s.title;
@@ -619,6 +733,7 @@ function renderCounts() {
 function changed() {
   renderTable();
   if (state.step === 2) renderSummary();
+  if (!$("tplPanel").hidden) renderTemplates();
   save();
 }
 
@@ -670,6 +785,7 @@ function saveEditor() {
     if (errs.length) { editorError(errs.join(" · ")); return; }
     p.enabled = true;
   }
+  p.review = false;
   closeEditor();
   changed();
 }
@@ -726,6 +842,7 @@ function renderSummary() {
       tr.addEventListener("mousemove", moveLockTip);
       tr.addEventListener("mouseleave", hideLockTip);
     }
+    if (p.review) n.append(el("span", "tag review", "check value"));
     const v = document.createElement("td");
     v.className = "c-value";
     const s = summarize(p);
@@ -746,6 +863,8 @@ function renderSummary() {
   $("summaryEmpty").hidden = rows.length > 0;
   $("preview").textContent = text;
   const msgs = errors.map((t) => ({ level: "error", text: t }));
+  const toReview = rows.filter((p) => p.review).map((p) => p.name);
+  if (toReview.length) msgs.push({ level: "warn", text: `Example values from a template, check them before you use the file: ${toReview.join(", ")}.` });
   const locked = rows.filter((p) => lockHits(p).length);
   if (locked.length) msgs.push({ level: "warn", text: `${locked.length} selected setting(s) have no effect because another selected setting overrides them: ${locked.map((p) => `${p.name} (by ${lockHits(p).map((h) => h.by).join(", ")})`).join(", ")}. Firefox ignores them; remove them or change the other setting.` });
   if (warnings.length) msgs.push({ level: "warn", text: `Selected but not available in ${channelLabel()} ${versionLabel()}, so left out: ${warnings.join(", ")}` });
@@ -777,42 +896,455 @@ function goStep(n) {
 }
 
 // ---------- import / persistence ----------
-function importPolicies(obj, { quiet = false } = {}) {
-  if (!obj || typeof obj !== "object" || Array.isArray(obj)) throw new Error("The file is not a JSON object.");
-  const data = obj.policies && typeof obj.policies === "object" && !Array.isArray(obj.policies) ? obj.policies : obj;
-  const unknown = [];
-  let count = 0;
-  for (const p of policies.values()) p.enabled = false;
-  for (const [name, value] of Object.entries(data)) {
-    const p = policies.get(name);
-    if (!p) { unknown.push(name); continue; }
-    p.set(value);
-    p.enabled = true;
-    count++;
+// selection returns the values and review marks of everything selected, also
+// settings the chosen version doesn't have, so they come back with another version.
+function selection() {
+  const sel = {};
+  const review = [];
+  for (const p of policies.values()) {
+    if (!p.enabled) continue;
+    const errs = [];
+    const v = p.get(errs);
+    if (errs.length || v === undefined) continue;
+    sel[p.name] = v;
+    if (p.review) review.push(p.name);
   }
-  if (!quiet) {
-    $("onlySelected").checked = true;
-    state.category = "";
+  return { policies: sel, review };
+}
+
+// restoreSelection puts back a saved selection as it was.
+function restoreSelection(saved) {
+  const data = isObj(saved.policies) ? saved.policies : {};
+  const review = Array.isArray(saved.review) ? saved.review : [];
+  for (const p of policies.values()) {
+    p.enabled = Object.hasOwn(data, p.name);
+    p.review = p.enabled && review.includes(p.name);
+    if (p.enabled) p.set(data[p.name]);
   }
   changed();
-  if (!quiet) {
-    const unsupported = [...policies.values()].filter((p) => p.enabled && !p.supported).map((p) => p.name);
-    const lines = [`Imported ${count} settings.`];
-    if (unknown.length) lines.push(`Not in Mozilla's reference, skipped: ${unknown.join(", ")}.`);
-    if (unsupported.length) lines.push(`Not available in ${channelLabel()} ${versionLabel()} (pick another version to see them): ${unsupported.join(", ")}.`);
-    alert(lines.join("\n\n"));
+}
+
+// applySelection adds settings to the selection. Values that don't fit Mozilla's
+// reference are left out and reported.
+function applySelection(data) {
+  const r = { count: 0, unknown: [], invalid: [], replaced: [], unavailable: [], parts: [] };
+  for (const [name, value] of Object.entries(data)) {
+    const p = policies.get(name);
+    if (!p) { r.unknown.push(name); continue; }
+    const err = checkValue(p.node, value);
+    if (err) { r.invalid.push(`${name} (${err})`); continue; }
+    if (p.enabled && !same(p.get([]), value)) r.replaced.push(name);
+    p.set(value);
+    p.enabled = true;
+    p.review = false;
+    if (!p.supported) r.unavailable.push(name);
+    else r.parts.push(...missingParts(p.node, value, name));
+    r.count++;
   }
+  return r;
+}
+
+// skippedLines explains what applySelection left out.
+function skippedLines(r) {
+  const lines = [];
+  if (r.unknown.length) lines.push(`Not in Mozilla's reference, skipped: ${r.unknown.join(", ")}.`);
+  if (r.invalid.length) lines.push(`Wrong value, skipped: ${r.invalid.join(", ")}.`);
+  if (r.unavailable.length) lines.push(`Not available in ${channelLabel()} ${versionLabel()}, so left out of the file (pick another version to see them): ${r.unavailable.join(", ")}.`);
+  if (r.parts.length) lines.push(`Options ${channelLabel()} ${versionLabel()} doesn't have, so not used: ${r.parts.join(", ")}.`);
+  return lines;
+}
+
+function importPolicies(obj) {
+  if (!isObj(obj)) throw new Error("The file is not a JSON object.");
+  if (isTemplateFile(obj)) { applyTemplate(obj, true); return; }
+  const data = isObj(obj.policies) ? obj.policies : obj;
+  for (const p of policies.values()) { p.enabled = false; p.review = false; }
+  const r = applySelection(data);
+  $("onlySelected").checked = true;
+  state.category = "";
+  changed();
+  const lines = skippedLines(r);
+  showNotice(lines.length ? "warn" : "ok", `Imported ${settings(r.count)}.`, lines);
 }
 
 function save() {
   if (!ready) return;
   try {
-    const { out } = buildOutput();
     localStorage.setItem(STORE, JSON.stringify({
       channel: state.channel, version: state.version,
-      format: $("format").value, filename: $("filename").value, policies: out,
+      format: $("format").value, filename: $("filename").value, ...selection(),
     }));
   } catch (_) { /* storage may be unavailable */ }
+}
+
+// ---------- notice bar ----------
+// showNotice puts a dismissable message under the header. actions: [[label, fn], …]
+function showNotice(kind, title, lines = [], actions = []) {
+  showBannerIn($("notice"), kind, (box) => {
+    const t = el("div", "b-text");
+    t.append(el("div", "b-title", title));
+    if (lines.length) {
+      const ul = el("ul");
+      for (const l of lines) ul.append(el("li", null, l));
+      t.append(ul);
+    }
+    const acts = el("div", "b-actions");
+    for (const [label, fn] of actions) {
+      const b = el("button", "btn-outline btn-small", label);
+      b.type = "button";
+      b.addEventListener("click", () => { hideNotice(); fn(); });
+      acts.append(b);
+    }
+    const close = el("button", "icon-btn", "✕");
+    close.type = "button";
+    close.setAttribute("aria-label", "Dismiss");
+    close.addEventListener("click", hideNotice);
+    acts.append(close);
+    box.append(el("span", "b-icon", kind === "warn" ? "⚠" : kind === "ok" ? "✓" : "ⓘ"), t, acts);
+  });
+}
+function hideNotice() { $("notice").hidden = true; }
+
+// ---------- templates ----------
+// Ready-made policy sets from the community repository (see community.go).
+let community = null; // { source, url, repo, reason, templates }
+
+function ownSources() {
+  try {
+    const v = JSON.parse(localStorage.getItem(SOURCES_KEY) || "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch (_) { return []; }
+}
+function setOwnSources(list) {
+  try { localStorage.setItem(SOURCES_KEY, JSON.stringify(list)); } catch (_) { /* storage may be unavailable */ }
+}
+
+async function loadCommunity(refresh) {
+  $("tplSource").textContent = "Loading templates…";
+  try {
+    const q = new URLSearchParams();
+    if (refresh) q.set("refresh", "1");
+    for (const s of ownSources()) q.append("extra", s);
+    const res = await fetch("/api/community-templates" + (q.size ? "?" + q : ""));
+    if (!res.ok) throw new Error(await res.text());
+    community = await res.json();
+  } catch (e) {
+    community = { source: "error", reason: e.message, templates: [], sources: [] };
+  }
+  $("tplRepoLink").href = community.repo || "https://github.com/mathiastornblom/browser-policy-templates";
+  renderTemplates();
+}
+
+// A template without a browsers list is for this program's browser.
+const tplFits = (t) => !Array.isArray(t.browsers) || !t.browsers.length || t.browsers.includes("firefox");
+const tplEntries = (t) => Object.entries(isObj(t.policies) ? t.policies : {});
+// Firefox has no recommended level, so a template's recommended settings are not used.
+const tplRecommended = (t) => Object.keys(isObj(t.recommended) ? t.recommended : {});
+
+// tplCheck tells which settings of a template can't be used in the current channel and version.
+function tplCheck(t) {
+  const out = { ok: 0, unknown: [], unavailable: [], parts: [], invalid: [] };
+  for (const [name, v] of tplEntries(t)) {
+    const p = policies.get(name);
+    if (!p) out.unknown.push(name);
+    else if (checkValue(p.node, v)) out.invalid.push(name);
+    else if (!p.supported) out.unavailable.push(name);
+    else { out.ok++; out.parts.push(...missingParts(p.node, v, name)); }
+  }
+  return out;
+}
+
+function renderTemplates() {
+  if (!community) return;
+  const others = (community.sources || []).filter((x) => x.kind !== "community" && x.ok).length;
+  const from = others ? ` from ${others + 1} sources` : "";
+  const src = community.source === "live"
+    ? `${community.templates.length} templates${from || " from the community repository"}`
+    : community.source === "embedded"
+      ? `${community.templates.length} templates${from}, community ones built in` + (community.reason ? ` (could not download the newest: ${community.reason})` : " (offline mode)")
+      : `Could not load templates: ${community.reason}`;
+  renderSources();
+  $("tplSource").textContent = src;
+  $("tplSource").title = community.url || "";
+  const terms = $("tplSearch").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const list = community.templates.filter((t) => {
+    const hay = [t.name, t.description, ...(t.tags || []), t.author || "", sourceOf(t).name || "", ...tplEntries(t).map((e) => e[0])].join(" ").toLowerCase();
+    return terms.every((w) => hay.includes(w));
+  });
+  // Templates that can't be used here last.
+  list.sort((a, b) => Number(tplFits(b)) - Number(tplFits(a)));
+  $("tplList").replaceChildren(...list.map(templateCard));
+  if (!list.length) $("tplList").append(el("p", "empty", community.templates.length ? "No templates match." : "No templates available."));
+}
+
+const sourceOf = (t) => (community.sources || []).find((x) => x.id === t.source) || { id: t.source || "", name: "", kind: "community" };
+const safeRepo = (u) => (typeof u === "string" && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(u) ? u : "");
+const SOURCE_KIND = { community: "community repository", listed: "listed in the community repository", yours: "added by you" };
+
+function renderSources() {
+  const list = community.sources || [];
+  $("tplSourceList").replaceChildren(...list.map((x) => {
+    const li = el("li");
+    const repo = safeRepo(x.repo);
+    let name;
+    if (repo) { name = el("a", "src-name", x.name); name.href = repo; name.target = "_blank"; name.rel = "noopener"; }
+    else name = el("span", "src-name", x.name);
+    li.append(name, el("span", "muted small", SOURCE_KIND[x.kind] || x.kind));
+    li.append(x.ok ? el("span", "muted small", `${x.count} templates`) : el("span", "msg warn", x.reason || "Not read."));
+    if (x.kind === "yours") {
+      const rm = el("button", "btn-link small", "Remove");
+      rm.type = "button";
+      rm.addEventListener("click", () => {
+        setOwnSources(ownSources().filter((v) => v !== x.name));
+        loadCommunity(false);
+      });
+      li.append(rm);
+    }
+    return li;
+  }));
+}
+
+async function addSource() {
+  const v = $("tplSourceInput").value.trim();
+  if (!v) return;
+  const own = ownSources();
+  if (own.includes(v)) { $("tplSourceMsg").textContent = "That source is already in the list."; return; }
+  own.push(v);
+  setOwnSources(own);
+  $("tplSourceInput").value = "";
+  $("tplSourceMsg").textContent = "";
+  await loadCommunity(false);
+  // The program leaves out a repository it reads already, such as the community one.
+  if (community.source !== "error" && !community.sources.some((x) => x.kind === "yours" && x.name === v)) {
+    setOwnSources(ownSources().filter((x) => x !== v));
+    $("tplSourceMsg").textContent = "Not added: that repository is already in the list, or the list of sources is full.";
+  }
+}
+
+function templateCard(t) {
+  const fits = tplFits(t);
+  const card = el("div", "tpl-card" + (fits ? "" : " off"));
+  const h = el("h3", null, t.name);
+  if (!fits) h.append(el("span", "tag warn", "not for Firefox"));
+  card.append(h, el("p", null, t.description || ""));
+  if (t.tags && t.tags.length) {
+    const tags = el("div", "tpl-tags");
+    for (const g of t.tags) tags.append(el("span", null, g));
+    card.append(tags);
+  }
+  const entries = tplEntries(t);
+  const meta = [settings(entries.length)];
+  if (t.author) meta.push(`by ${t.author}`);
+  const src = sourceOf(t);
+  if (src.kind !== "community" && src.name) meta.push(`from ${src.name}${src.kind === "yours" ? " (added by you, not reviewed)" : ""}`);
+  if (t.minVersion) meta.push(`for version ${t.minVersion} and later`);
+  card.append(el("div", "tpl-meta", meta.join(" · ")));
+  if (t.review && t.review.length) card.append(el("p", "msg warn", `Change before use: ${t.review.join(", ")}.`));
+  if (t.notes) card.append(el("p", "muted", t.notes));
+  const c = tplCheck(t);
+  const skip = [];
+  if (c.unavailable.length) skip.push(`not in ${channelLabel()} ${versionLabel()}: ${c.unavailable.join(", ")}`);
+  if (c.parts.length) skip.push(`options ${channelLabel()} ${versionLabel()} doesn't have: ${c.parts.join(", ")}`);
+  if (c.unknown.length) skip.push(`not in Mozilla's reference: ${c.unknown.join(", ")}`);
+  if (c.invalid.length) skip.push(`wrong value: ${c.invalid.join(", ")}`);
+  if (tplRecommended(t).length) skip.push(`recommended settings, which Firefox doesn't have: ${tplRecommended(t).join(", ")}`);
+  if (fits && skip.length) card.append(el("p", "msg warn", "Some settings won't be used: " + skip.join("; ") + "."));
+
+  const details = el("div");
+  details.hidden = true;
+  const table = el("table");
+  for (const [name, v] of entries) {
+    const tr = el("tr");
+    const p = policies.get(name);
+    const n = el("td", null, name);
+    if (p && p.node.description) n.title = p.node.description;
+    const simple = p && !checkValue(p.node, v) && (v === null || typeof v !== "object");
+    const val = el("td", "v", simple ? summarize({ enabled: true, form: p.form, get: () => v }).text : JSON.stringify(v));
+    const note = el("td");
+    if (p && p.enabled && !same(p.get([]), v)) note.append(el("span", "tag warn", "replaces your value"));
+    tr.append(n, val, note);
+    table.append(tr);
+  }
+  details.append(table);
+
+  const buttons = el("div", "tpl-buttons");
+  const add = el("button", "btn-primary btn-small", "Add to selection");
+  add.type = "button";
+  add.disabled = !fits || !entries.length;
+  add.addEventListener("click", () => applyTemplate(t, false));
+  const repl = el("button", "btn-outline btn-small", "Replace selection");
+  repl.type = "button";
+  repl.disabled = !fits || !entries.length;
+  repl.addEventListener("click", () => applyTemplate(t, true));
+  const show = el("button", "btn-link small", "Show settings");
+  show.type = "button";
+  show.addEventListener("click", () => {
+    details.hidden = !details.hidden;
+    show.textContent = details.hidden ? "Show settings" : "Hide settings";
+  });
+  buttons.append(add, repl, show);
+  card.append(buttons, details);
+  return card;
+}
+
+function isTemplateFile(obj) {
+  return typeof obj.id === "string" && typeof obj.name === "string" && (isObj(obj.policies) || isObj(obj.recommended));
+}
+
+// applyTemplate adds a template's settings to the selection, or replaces the selection with them.
+function applyTemplate(t, replace) {
+  if (!tplFits(t)) { showNotice("warn", `“${t.name}” is not a Firefox template, so it was not loaded.`); return; }
+  const selected = [...policies.values()].filter((p) => p.enabled);
+  if (replace && selected.length && !confirm(`Replace your selection (${settings(selected.length)}) with the template “${t.name}”?`)) return;
+  if (replace) for (const p of selected) { p.enabled = false; p.review = false; }
+  const r = applySelection(isObj(t.policies) ? t.policies : {});
+  const rejected = new Set([...r.unknown, ...r.invalid.map((x) => x.split(" ")[0])]);
+  const used = tplEntries(t).map((e) => e[0]).filter((n) => !rejected.has(n));
+  const review = (Array.isArray(t.review) ? t.review : []).filter((n) => used.includes(n));
+  for (const n of review) policies.get(n).review = true;
+  closePanel("tplPanel");
+  $("onlySelected").checked = true;
+  $("search").value = "";
+  state.category = "";
+  goStep(1);
+  changed();
+
+  const lines = [];
+  if (review.length) lines.push(`Change these example values before you use the file (marked “check value”): ${review.join(", ")}.`);
+  if (r.replaced.length) lines.push(`Replaced your values of: ${r.replaced.join(", ")}.`);
+  const rec = tplRecommended(t);
+  if (rec.length) lines.push(`Firefox has no recommended level, so these were skipped: ${rec.join(", ")}.`);
+  lines.push(...skippedLines(r));
+  const moot = used.map((n) => policies.get(n)).filter((p) => lockHits(p).length);
+  if (moot.length) lines.push(`No effect, because another selected setting overrides them: ${moot.map((p) => p.name).join(", ")}.`);
+  showNotice(lines.length ? "warn" : "ok", `${replace ? "Replaced your selection with" : "Added"} the template “${t.name}”: ${settings(r.count)}.`, lines);
+}
+
+const slug = (s) => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+
+// downloadTemplate saves the current selection in the community template format.
+function downloadTemplate() {
+  const name = $("tplName").value.trim();
+  if (!name) { $("tplSaveMsg").textContent = "Give the template a name."; $("tplName").focus(); return; }
+  const { policies: sel, review } = selection();
+  const names = Object.keys(sel).sort((a, b) => a.localeCompare(b));
+  if (!names.length) { $("tplSaveMsg").textContent = "Select some settings first."; return; }
+  const t = { id: slug(name) || "my-template", name, description: $("tplDesc").value.trim() };
+  const tags = $("tplTags").value.split(",").map((x) => x.trim()).filter(Boolean);
+  if (tags.length) t.tags = tags;
+  if (state.version !== "latest") t.minVersion = Number(state.version);
+  if (review.length) t.review = review;
+  t.policies = Object.fromEntries(names.map((n) => [n, sel[n]]));
+  const a = el("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(t, null, 2) + "\n"], { type: "application/json" }));
+  a.download = `${t.id}.json`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  $("tplSaveMsg").textContent = `Downloaded ${t.id}.json with ${settings(names.length)}.`;
+}
+
+// ---------- panels ----------
+function openPanel(id) {
+  hideLockTip();
+  $(id).hidden = false;
+  if (id === "tplPanel") { renderTemplates(); $("tplSearch").focus(); }
+  if (id === "helpPanel") $("helpClose").focus();
+}
+function closePanel(id) { $(id).hidden = true; }
+const openPanelId = () => ["tplPanel", "helpPanel"].find((id) => !$(id).hidden);
+
+// ---------- guided tour ----------
+// Each step points at one or more elements; a step without targets is centred.
+const TOUR = [
+  { title: "Welcome", text: "This program builds policy files for Firefox. You pick settings with tickboxes, and it writes the JSON file for you. This short tour shows the main parts; it takes about a minute." },
+  { sel: ["#channel", "#version"], title: "Channel and version", text: "Choose what your devices run: Firefox, Firefox ESR or Firefox Enterprise, and the version. Only settings that exist there are listed and written to the file." },
+  { sel: [".cats"], title: "Categories", text: "Browse settings by category. The number next to a category shows how many settings you picked there." },
+  { sel: ["#search"], title: "Search", text: "Search names, descriptions and categories. Press / to jump here from anywhere, Esc to clear." },
+  { sel: ["#rows tr.row"], title: "A setting", text: "Tick the box to include a setting. › shows what it does and which versions support it. On/off settings get Enable and Disable buttons, and Edit opens a form for the value." },
+  { sel: ["#templatesBtn"], title: "Templates", text: "Start from a ready-made set, such as a kiosk, a shared PC or a privacy baseline. Templates come from a community repository on GitHub, and you can save your own selection as a template." },
+  { sel: ["#importBtn"], title: "Import", text: "Load a policy file you made before, or drop it anywhere on the page. Your selection is also saved in this browser and comes back next time." },
+  { sel: [".steps"], title: "Summary and download", text: "When you're done, click Next (bottom left) to go to the Summary. There you check the list, pick the format (UniconOS by default), name the file and download it." },
+  { sel: ["#helpBtn"], title: "Help", text: "Open the help any time with this button or by pressing ?. You can restart this tour from there." },
+];
+let tourAt = -1;
+
+function startTour() {
+  closePanel("helpPanel");
+  closePanel("tplPanel");
+  if (!$("editor").hidden) cancelEditor();
+  goStep(1);
+  tourAt = 0;
+  $("tour").hidden = false;
+  showTourStep();
+}
+
+function endTour() {
+  tourAt = -1;
+  $("tour").hidden = true;
+  try { localStorage.setItem(TOUR_KEY, "1"); } catch (_) { /* storage may be unavailable */ }
+}
+
+function tourRect(step) {
+  if (!step.sel) return null;
+  let r = null;
+  for (const sel of step.sel) {
+    const e = document.querySelector(sel);
+    if (!e || !e.offsetParent) continue;
+    const b = e.getBoundingClientRect();
+    if (!b.width || !b.height) continue;
+    r = r ? { left: Math.min(r.left, b.left), top: Math.min(r.top, b.top), right: Math.max(r.right, b.right), bottom: Math.max(r.bottom, b.bottom) }
+      : { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
+  }
+  if (!r) return null;
+  // Keep tall targets (the category list) on screen.
+  r.bottom = Math.min(r.bottom, window.innerHeight - 8);
+  return r;
+}
+
+function showTourStep() {
+  const step = TOUR[tourAt];
+  $("tourStep").textContent = `${tourAt + 1} of ${TOUR.length}`;
+  $("tourTitle").textContent = step.title;
+  $("tourText").textContent = step.text;
+  $("tourBack").disabled = tourAt === 0;
+  $("tourNext").textContent = tourAt === TOUR.length - 1 ? "Done" : "Next";
+  placeTour();
+  $("tourNext").focus();
+}
+
+function placeTour() {
+  if (tourAt < 0) return;
+  const hole = $("tourHole");
+  const card = $("tourCard");
+  const r = tourRect(TOUR[tourAt]);
+  const pad = 6;
+  const cw = card.offsetWidth, ch = card.offsetHeight;
+  const vw = window.innerWidth, vh = window.innerHeight;
+  if (!r) {
+    hole.classList.add("none");
+    card.style.left = `${(vw - cw) / 2}px`;
+    card.style.top = `${Math.max(12, (vh - ch) / 2.5)}px`;
+    return;
+  }
+  hole.classList.remove("none");
+  Object.assign(hole.style, { left: `${r.left - pad}px`, top: `${r.top - pad}px`, width: `${r.right - r.left + 2 * pad}px`, height: `${r.bottom - r.top + 2 * pad}px` });
+  let left, top;
+  if (r.bottom + 14 + ch < vh) { top = r.bottom + 14; left = r.left; }           // below
+  else if (r.top - 14 - ch > 0) { top = r.top - 14 - ch; left = r.left; }       // above
+  else if (r.right + 14 + cw < vw) { left = r.right + 14; top = r.top; }        // right
+  else { left = r.left - 14 - cw; top = r.top; }                                // left
+  card.style.left = `${Math.min(Math.max(12, left), vw - cw - 12)}px`;
+  card.style.top = `${Math.min(Math.max(12, top), vh - ch - 12)}px`;
+}
+
+function tourMove(d) {
+  const n = tourAt + d;
+  if (n < 0) return;
+  if (n >= TOUR.length) { endTour(); return; }
+  tourAt = n;
+  showTourStep();
 }
 
 // ---------- setup ----------
@@ -836,8 +1368,9 @@ const el = (tag, cls, text) => {
 const kb = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + " MB" : Math.round(n / 1e3) + " kB");
 const hostOf = (u) => { try { return new URL(u).host; } catch (_) { return u; } };
 
-function showBanner(kind, build) {
-  const b = $("dlBanner");
+function showBanner(kind, build) { showBannerIn($("dlBanner"), kind, build); }
+
+function showBannerIn(b, kind, build) {
   b.className = "banner " + kind;
   b.replaceChildren();
   build(b);
@@ -923,8 +1456,8 @@ async function loadSchema(refresh) {
 }
 
 function render(data) {
-  let previous = null;
-  if (policies.size) previous = buildOutput().out;
+  // Keep the current selection when the reference is loaded again.
+  const previous = policies.size ? selection() : null;
   schema = data;
   defs = data.definitions || {};
   policies.clear();
@@ -932,7 +1465,7 @@ function render(data) {
   for (const name of Object.keys(data.properties)) policies.set(name, buildPolicy(name, data.properties[name]));
   fillVersions(state.version);
   applyVersion();
-  if (previous) importPolicies(previous, { quiet: true });
+  if (previous) restoreSelection(previous);
 }
 
 function download() {
@@ -950,7 +1483,7 @@ function download() {
 
 async function importFile(file) {
   try { importPolicies(JSON.parse(await file.text())); }
-  catch (err) { alert(`Could not import ${file.name}: ${err.message}`); }
+  catch (err) { showNotice("warn", `Could not import ${file.name}: ${err.message}`); }
 }
 
 function wire() {
@@ -980,7 +1513,7 @@ function wire() {
   });
   $("clearAll").addEventListener("click", () => {
     if (!confirm("Clear every selected setting?")) return;
-    for (const p of policies.values()) p.enabled = false;
+    for (const p of policies.values()) { p.enabled = false; p.review = false; }
     changed();
   });
   $("importBtn").addEventListener("click", () => $("importFile").click());
@@ -993,6 +1526,25 @@ function wire() {
     try { render(await loadSchema(true)); }
     catch (e) { $("schemaInfo").textContent = "Could not load the reference: " + e.message; }
   });
+
+  // Templates and help panels
+  $("templatesBtn").addEventListener("click", () => openPanel("tplPanel"));
+  $("helpBtn").addEventListener("click", () => openPanel("helpPanel"));
+  $("tplClose").addEventListener("click", () => closePanel("tplPanel"));
+  $("helpClose").addEventListener("click", () => closePanel("helpPanel"));
+  for (const id of ["tplPanel", "helpPanel"]) $(id).addEventListener("click", (e) => { if (e.target === $(id)) closePanel(id); });
+  $("tplSearch").addEventListener("input", renderTemplates);
+  $("tplRefresh").addEventListener("click", () => loadCommunity(true));
+  $("tplSourceAdd").addEventListener("click", addSource);
+  $("tplSourceInput").addEventListener("keydown", (e) => { if (e.key === "Enter") addSource(); });
+  $("tplDownload").addEventListener("click", downloadTemplate);
+  $("tourBtn").addEventListener("click", startTour);
+
+  // Guided tour
+  $("tourNext").addEventListener("click", () => tourMove(1));
+  $("tourBack").addEventListener("click", () => tourMove(-1));
+  $("tourSkip").addEventListener("click", endTour);
+  window.addEventListener("resize", placeTour);
 
   // Edit panel
   $("edSave").addEventListener("click", saveEditor);
@@ -1016,31 +1568,59 @@ function wire() {
 
   document.addEventListener("keydown", (e) => {
     const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName);
+    if (tourAt >= 0) {
+      if (e.key === "Escape") endTour();
+      if (e.key === "ArrowRight") tourMove(1);
+      if (e.key === "ArrowLeft") tourMove(-1);
+      return;
+    }
+    const panel = openPanelId();
+    if (panel) {
+      if (e.key === "Escape") closePanel(panel);
+      return;
+    }
     if (!$("editor").hidden) {
       if (e.key === "Escape") cancelEditor();
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) saveEditor();
       return;
     }
     if (e.key === "/" && !typing) { e.preventDefault(); $("search").focus(); }
+    if (e.key === "?" && !typing) { e.preventDefault(); openPanel("helpPanel"); }
     if (e.key === "Escape" && document.activeElement === $("search")) { $("search").value = ""; renderTable(); }
   });
 }
 
+// welcome starts the tour on the first run, and tells people who used an older
+// version once about templates and the tour.
+function welcome(firstRun) {
+  let seen = true;
+  try { seen = localStorage.getItem(TOUR_KEY) !== null; } catch (_) { /* storage may be unavailable */ }
+  if (seen) return;
+  if (firstRun) { startTour(); return; }
+  try { localStorage.setItem(TOUR_KEY, "1"); } catch (_) { /* storage may be unavailable */ }
+  showNotice("info", "New: ready-made templates, and a short tour of the program.", [], [["Take the tour", startTour], ["Open templates", () => openPanel("tplPanel")]]);
+}
+
 (async function main() {
   wire();
+  let saved = {};
+  let firstRun = false;
+  try {
+    firstRun = localStorage.getItem(STORE) === null;
+    saved = JSON.parse(localStorage.getItem(STORE) || "null") || {};
+  } catch (_) { saved = {}; }
+  loadCommunity(false);
   try {
     const data = await loadSchema(false);
-    schema = data;
-    defs = data.definitions || {};
-    const saved = JSON.parse(localStorage.getItem(STORE) || "null") || {};
-    if (saved.channel) { state.channel = saved.channel; $("channel").value = saved.channel; }
+    if (CHANNELS.some(([k]) => k === saved.channel)) { state.channel = saved.channel; $("channel").value = saved.channel; }
     if (saved.version) state.version = saved.version;
     if (saved.format) $("format").value = saved.format;
     if (saved.filename) $("filename").value = saved.filename;
     render(data);
-    if (saved.policies && Object.keys(saved.policies).length) importPolicies(saved.policies, { quiet: true });
+    restoreSelection(saved);
     ready = true;
     save();
+    welcome(firstRun);
   } catch (e) {
     $("schemaInfo").textContent = "Could not load the policy reference: " + e.message;
   }
