@@ -138,6 +138,7 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .grid td.c-value { color: var(--muted); }
 .grid tr.on td.c-value { color: var(--text); }
 .c-actions .btn-link { margin-left: .9rem; }
+.c-actions.off > * { visibility: hidden; }
 /* A setting that another selected setting switches off. */
 .grid tr.row.locked td { color: var(--muted); }
 .grid tr.row.locked td.c-value, .grid tr.row.locked td.c-check { opacity: .55; }
