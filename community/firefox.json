@@ -90,6 +90,7 @@
         "Homepage",
         "ManagedBookmarks"
       ],
+      "notes": "On eLux: this replaces the start page of every Firefox application in Scout, and eLux's own choice to hide the bookmarks toolbar.",
       "policies": {
         "DisplayBookmarksToolbar": "always",
         "Homepage": {
@@ -175,7 +176,7 @@
         "Homepage",
         "WebsiteFilter"
       ],
-      "notes": "WebsiteFilter blocks all sites except the ones in Exceptions, so add every address the web app needs, such as its sign-in page. Start Firefox with --kiosk to also hide the address bar and toolbars; no policy does that.",
+      "notes": "WebsiteFilter blocks all sites except the ones in Exceptions, so add every address the web app needs, such as its sign-in page. Start Firefox with --kiosk to also hide the address bar and toolbars; no policy does that. On eLux: this replaces the start page of every Firefox application in Scout. Remove Homepage to keep those.",
       "policies": {
         "AllowFileSelectionDialogs": false,
         "BlockAboutAddons": true,
@@ -219,7 +220,7 @@
         "GDPR"
       ],
       "author": "mathiastornblom",
-      "notes": "Blocking all third-party cookies can break sign-in on sites that use another site for it. If that happens, add those sites to Cookies > Allow, or remove Cookies from the selection: Firefox then keeps third-party cookies separate for each site.",
+      "notes": "Blocking all third-party cookies can break sign-in on sites that use another site for it. If that happens, add those sites to Cookies > Allow, or remove Cookies from the selection: Firefox then keeps third-party cookies separate for each site. On eLux: this turns on tracking protection, which eLux leaves off.",
       "policies": {
         "Cookies": {
           "Behavior": "reject-foreign",
@@ -264,6 +265,7 @@
       "review": [
         "Proxy"
       ],
+      "notes": "On eLux: this replaces the proxy of every Firefox application in Scout.",
       "policies": {
         "Proxy": {
           "Mode": "autoConfig",
@@ -282,7 +284,7 @@
         "baseline"
       ],
       "author": "mathiastornblom",
-      "notes": "Intranet sites that only work over plain HTTP show a warning first; list them in HttpAllowlist. Sites with a certificate from your own authority stop working unless Firefox trusts it; add it with the Certificates policy.",
+      "notes": "Intranet sites that only work over plain HTTP show a warning first; list them in HttpAllowlist. Sites with a certificate from your own authority stop working unless Firefox trusts it; add it with the Certificates policy. On eLux: this stops users from clicking past certificate and Safe Browsing warnings, which eLux allows.",
       "policies": {
         "BlockAboutConfig": true,
         "DisableSecurityBypass": {
@@ -345,7 +347,7 @@
       "review": [
         "Authentication"
       ],
-      "notes": "Add a site to Delegated only when it has to pass the user's ticket on to another server. Remove NTLM if your sites use Kerberos only.",
+      "notes": "Add a site to Delegated only when it has to pass the user's ticket on to another server. Remove NTLM if your sites use Kerberos only. On eLux: with proxy credential passthrough on, add the proxy host to SPNEGO as well, because this replaces eLux's own value.",
       "policies": {
         "Authentication": {
           "SPNEGO": [

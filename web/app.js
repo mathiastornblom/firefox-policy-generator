@@ -516,7 +516,9 @@ function buildRow(p) {
   const review = el("span", "tag review", "check value");
   review.title = "This value came from a template as an example. Edit it to fit your environment.";
   review.hidden = true;
-  tdN.append(review);
+  const eluxTag = el("span", "tag elux", "eLux");
+  eluxTag.hidden = true;
+  tdN.append(review, eluxTag);
 
   const tdV = el("td", "c-value");
   const tdA = el("td", "c-actions");
@@ -535,7 +537,7 @@ function buildRow(p) {
   dtd.append(dt);
   detail.append(el("td"), el("td"), dtd);
 
-  Object.assign(p, { tr, detail, cb, lock, reviewTag: review, nameCell: tdN, dt, valueCell: tdV, quick });
+  Object.assign(p, { tr, detail, cb, lock, reviewTag: review, eluxTag, nameCell: tdN, dt, valueCell: tdV, quick });
   tr.addEventListener("mouseenter", (e) => showLockTip(p, e));
   tr.addEventListener("mousemove", moveLockTip);
   tr.addEventListener("mouseleave", hideLockTip);
@@ -578,6 +580,17 @@ function fillDescription(box, p, short) {
   const hits = lockHits(p);
   if (hits.length) add(lockMessage(hits), "msg warn");
   else if (p.node.locks) add("Has no effect when: " + p.node.locks.map(lockCondition).join(" · "), "muted");
+  const ex = eluxSets(p.name);
+  if (ex.length) {
+    add(`eLux sets this itself: ${ex.map(eluxLine).join("; ")}. ` + (eluxMerges(p.name)
+      ? "Your entries are added to eLux's; for the same entry, yours wins."
+      : "A value in your file replaces it as a whole."), "msg info");
+    for (const e of ex) {
+      if (e.fixed && eluxMerges(p.name)) add("In detail: " + JSON.stringify(e.fixed), "muted");
+      if (e.lost) add(e.lost, "muted");
+    }
+  }
+  for (const l of eluxLocks(p)) add(`No effect on eLux, because eLux sets ${l.by} to ${JSON.stringify(elux.defaults[l.by])} itself. Set ${l.by} to another value in your file too if you need this setting.`, "msg warn");
   if (short) add("Applies to: " + compatLines(p.node).join(" · "), "muted");
   const link = document.createElement("a");
   link.href = DOCS + p.name.toLowerCase() + "/";
@@ -612,6 +625,9 @@ function refreshRow(p) {
   p.cb.checked = p.enabled;
   p.tr.classList.toggle("on", p.enabled);
   p.reviewTag.hidden = !(p.enabled && p.review);
+  const ex = eluxSets(p.name);
+  p.eluxTag.hidden = !ex.length;
+  p.eluxTag.title = ex.length ? "eLux sets this itself: " + ex.map(eluxLine).join("; ") : "";
   const s = summarize(p);
   p.valueCell.textContent = s.text;
   p.valueCell.title = s.title;
@@ -629,6 +645,63 @@ function refreshRow(p) {
   if (locked) p.valueCell.title = "";
   p.nameCell.title = locked ? "" : p.name + (p.node.description ? " — " + p.node.description : "");
   if (p.expanded && locked !== wasLocked) fillDescription(p.dt, p, true);
+}
+
+// ---------- what eLux sets itself ----------
+// On UniconOS, eLux starts Firefox with its own policies and merges the files in
+// /setup/firefox/policies/ on top. So the user's file always wins over eLux, and
+// what matters is which of eLux's values it replaces. See web/elux.json.
+let elux = null;
+const onUnicon = () => $("format").value === "unicon";
+
+// eluxSets lists what eLux sets for a policy, when the file is for UniconOS.
+// value is missing when it depends on the device's settings.
+function eluxSets(name) {
+  if (!elux || !onUnicon()) return [];
+  const out = [];
+  if (Object.hasOwn(elux.defaults, name)) out.push({ value: elux.defaults[name], when: "always" });
+  if (Object.hasOwn(elux.launch, name)) out.push(elux.launch[name]);
+  return out;
+}
+
+const eluxLine = (e) => `${e.sets || JSON.stringify(e.value)} (${e.when})`;
+const eluxMerges = (name) => elux.merged.includes(name);
+
+// eluxReplaced tells whether a value in the user's file takes the place of eLux's.
+const eluxReplaced = (name, value) => !!elux && !eluxMerges(name) && eluxSets(name).some((e) => !("value" in e) || !same(e.value, value));
+
+// eluxLocks lists the conflict rules by which one of eLux's defaults, that the
+// user's file doesn't set itself, makes a selected setting have no effect.
+function eluxLocks(p) {
+  if (!elux || !onUnicon() || !p.node.locks) return [];
+  return p.node.locks.filter((l) => {
+    const c = policies.get(l.by);
+    if (!c || !c.supported || c.enabled || !Object.hasOwn(elux.defaults, l.by)) return false;
+    return l.when === "set" || same(elux.defaults[l.by], l.value);
+  });
+}
+
+// eluxMessages are the summary's messages about eLux.
+function eluxMessages(rows) {
+  if (!elux || !onUnicon()) return [];
+  const msgs = [];
+  const replaced = rows.filter((p) => eluxReplaced(p.name, p.get([])));
+  if (replaced.length) {
+    const it = replaced.length > 1 ? "these" : "it";
+    msgs.push({
+      level: "warn",
+      text: `Your file replaces values that eLux sets itself: ${replaced.map((p) => `${p.name}, where eLux sets ${eluxSets(p.name).map(eluxLine).join(" and ")}`).join("; ")}. On a device your file always wins over eLux, whatever its name, and each policy is replaced as a whole.`,
+      actions: [{ label: `Keep eLux's: remove ${it} from my file`, fn: () => { for (const p of replaced) { p.enabled = false; p.review = false; } changed(); } }],
+    });
+  }
+  const off = rows.filter((p) => !lockHits(p).length && eluxLocks(p).length);
+  if (off.length) msgs.push({ level: "warn", text: `No effect on eLux, because of a value eLux sets itself: ${off.map((p) => `${p.name} (by ${eluxLocks(p).map((l) => `${l.by}: ${JSON.stringify(elux.defaults[l.by])}`).join(", ")})`).join(", ")}. Remove them, or also set that other policy to another value in your file.` });
+  const merged = rows.filter((p) => eluxMerges(p.name));
+  const text = merged.filter((p) => !isObj(p.get([])));
+  if (text.length) msgs.push({ level: "warn", text: `eLux ignores ${text.map((p) => p.name).join(" and ")} when the value is text instead of a JSON object.` });
+  const added = merged.filter((p) => !text.includes(p));
+  if (added.length) msgs.push({ level: "info", text: `eLux adds your ${added.map((p) => p.name).join(" and ")} to its own, entry by entry. For the same entry, yours wins.` });
+  return msgs;
 }
 
 // ---------- conflicts ----------
@@ -843,6 +916,14 @@ function renderSummary() {
       tr.addEventListener("mouseleave", hideLockTip);
     }
     if (p.review) n.append(el("span", "tag review", "check value"));
+    const ex = eluxSets(p.name);
+    if (ex.length || eluxLocks(p).length) {
+      const off = eluxLocks(p).length > 0;
+      const over = eluxReplaced(p.name, p.get([]));
+      const tg = el("span", off || over ? "tag warn" : "tag elux", off ? "no effect on eLux" : over ? "overrides eLux" : eluxMerges(p.name) ? "added to eLux's" : "same as eLux");
+      tg.title = ex.length ? "eLux sets this itself: " + ex.map(eluxLine).join("; ") : eluxLocks(p).map((l) => l.reason).join(" ");
+      n.append(tg);
+    }
     const v = document.createElement("td");
     v.className = "c-value";
     const s = summarize(p);
@@ -868,6 +949,7 @@ function renderSummary() {
   const locked = rows.filter((p) => lockHits(p).length);
   if (locked.length) msgs.push({ level: "warn", text: `${locked.length} selected setting(s) have no effect because another selected setting overrides them: ${locked.map((p) => `${p.name} (by ${lockHits(p).map((h) => h.by).join(", ")})`).join(", ")}. Firefox ignores them; remove them or change the other setting.` });
   if (warnings.length) msgs.push({ level: "warn", text: `Selected but not available in ${channelLabel()} ${versionLabel()}, so left out: ${warnings.join(", ")}` });
+  msgs.push(...eluxMessages(rows));
   msgs.push({ level: "ok", text: `${Object.keys(out).length} settings in the file.` });
   showMessages(msgs);
 }
@@ -877,6 +959,12 @@ function showMessages(list) {
     const p = document.createElement("p");
     p.className = "msg " + m.level;
     p.textContent = m.text;
+    for (const a of m.actions || []) {
+      const b = el("button", "btn-outline btn-small msg-action", a.label);
+      b.type = "button";
+      b.addEventListener("click", a.fn);
+      p.append(document.createElement("br"), b);
+    }
     return p;
   }));
 }
@@ -1149,6 +1237,9 @@ function templateCard(t) {
   if (c.invalid.length) skip.push(`wrong value: ${c.invalid.join(", ")}`);
   if (tplRecommended(t).length) skip.push(`recommended settings, which Firefox doesn't have: ${tplRecommended(t).join(", ")}`);
   if (fits && skip.length) card.append(el("p", "msg warn", "Some settings won't be used: " + skip.join("; ") + "."));
+
+  const byElux = fits ? tplEntries(t).filter(([n, v]) => eluxReplaced(n, v)).map(([n]) => n) : [];
+  if (byElux.length) card.append(el("p", "msg info", `On eLux, this replaces values that eLux sets itself: ${byElux.join(", ")}. The summary shows them.`));
 
   const details = el("div");
   details.hidden = true;
@@ -1501,7 +1592,10 @@ function wire() {
     $("sortIcon").textContent = state.sortAsc ? "↑" : "↓";
     renderTable();
   });
-  $("format").addEventListener("change", () => { renderSummary(); save(); });
+  $("format").addEventListener("change", () => {
+    changed();
+    for (const p of policies.values()) if (p.expanded) fillDescription(p.dt, p, true);
+  });
   $("filename").addEventListener("change", save);
   $("nextBtn").addEventListener("click", () => goStep(2));
   $("backBtn").addEventListener("click", () => goStep(1));
@@ -1611,6 +1705,7 @@ function welcome(firstRun) {
   } catch (_) { saved = {}; }
   loadCommunity(false);
   try {
+    try { elux = await (await fetch("/elux.json")).json(); } catch (_) { elux = null; }
     const data = await loadSchema(false);
     if (CHANNELS.some(([k]) => k === saved.channel)) { state.channel = saved.channel; $("channel").value = saved.channel; }
     if (saved.version) state.version = saved.version;

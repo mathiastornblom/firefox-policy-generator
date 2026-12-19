@@ -129,6 +129,20 @@ From [Unicon's documentation](https://docs.citrix.com/us/en/unicon-elux-scout/26
 
 You can deploy several files to `/setup/firefox/policies/`. They are merged in alphabetical order, and for the same policy the file whose name sorts later wins (`B` overrides `A`).
 
+### Settings eLux sets itself
+
+eLux doesn't hand your files to Firefox as they are. Each time Firefox starts, it builds one policy file from three parts, in this order:
+
+1. eLux's defaults in `/usr/share/firefox/policies/unicon.json`, for example `BlockAboutConfig`, `DisablePrivateBrowsing`, `DisableDeveloperTools`, `DisableAppUpdate` and `OfferToSaveLogins` false.
+2. Settings from the device and Scout: `Proxy` and `Homepage` of the Firefox application, `RequestedLocales` (the desktop language), `Certificates` (from `/setup/cacerts/browser/` and `/setup/cacerts/firefox/`), `SecurityDevices` (the smart card module), `Authentication` (proxy credential passthrough), and `Handlers` and `AutoLaunchProtocolsFromOrigins` for Citrix links (SuppressPrompts).
+3. Your files in `/setup/firefox/policies/`, in alphabetical order.
+
+So **your file always wins over eLux, whatever its name**. The name only matters between your own files. A policy in your file replaces eLux's as a whole, for every Firefox application on the device; only `Handlers` and `Preferences` are merged entry by entry. eLux skips a file that isn't one valid JSON object. The result is written to `/setup/firefox/distribution/policies.json` at every start, so look there to see what Firefox gets, but don't edit it or put your own file there.
+
+In the UniconOS format, the app marks these settings with an **eLux** tag (expand the row to see what eLux sets and when). The summary marks each one as **overrides eLux**, **same as eLux** or **added to eLux's**, lists what your file replaces, and has a **Keep eLux's** button that removes those settings from your file. A setting that one of eLux's defaults switches off, such as `AppUpdateURL` with eLux's `DisableAppUpdate`, is marked **no effect on eLux**.
+
+The list is in [`web/elux.json`](web/elux.json); a test checks that every name and value in it fits Mozilla's reference. It was taken from eLux's Firefox package in December 2026, and other eLux versions may differ.
+
 ### How conflicts are found
 
 The conflict rules are worked out each time the policy reference is loaded, from a live download or the built-in copy, so a newer reference brings its own rules. The program reads the description and notes of every policy and its fields, looking for sentences such as "Use 'X' instead", "This policy has no effect if X is set to false", "X takes precedence and this policy is ignored" and "This policy supersedes X". A few conflicts that Mozilla documents on its policy pages but not in the reference (for example the update policies under *DisableAppUpdate*) are kept in a short list in `conflicts.go`, and each is used only when both policies exist in the loaded reference. Rules that only apply to some extensions, fields or sites are left out, so a lock always means the whole setting is ignored.

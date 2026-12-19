@@ -231,6 +231,7 @@ tr.detail td { background: var(--bg) !important; padding: .2rem .5rem 1rem; }
 .tpl-card { border: 1px solid var(--border); border-radius: 4px; padding: .85rem 1rem; background: var(--side); display: grid; gap: .45rem; }
 .tpl-card.off { opacity: .7; }
 .tpl-card h3 { margin: 0; font-size: 1.02rem; display: flex; flex-wrap: wrap; align-items: center; gap: .2rem; }
+.tag.elux { color: var(--text); border-style: dashed; }
 .tpl-card h3 .tag { margin-left: .4rem; }
 .tpl-card td .tag { margin-left: 0; white-space: nowrap; }
 .tpl-card p { margin: 0; line-height: 1.5; font-size: .88rem; }

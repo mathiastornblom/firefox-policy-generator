@@ -259,6 +259,12 @@
           <p>To check that a device has the policies, open <code>about:policies</code> in Firefox there. Its <em>Errors</em> page lists settings Firefox could not use.</p>
         </details>
         <details>
+          <summary>Settings eLux sets itself</summary>
+          <p>eLux has its own policies for Firefox, for example no <code>about:config</code>, private windows or developer tools, and it adds the proxy and start page of the Firefox application in Scout, the desktop language and the device's certificates. In the <em>UniconOS</em> format, these settings carry an <span class="tag elux">eLux</span> tag; click <strong>›</strong> to see what eLux sets and when.</p>
+          <p>Each time Firefox starts, eLux merges your files on top of its own settings. So <strong>your file always wins over eLux</strong>, whatever its name. A policy is replaced as a whole, for every Firefox application on the device: with <code>Homepage</code> in your file, the start pages in Scout are ignored. Only <code>Handlers</code> and <code>Preferences</code> are merged entry by entry. The merged result is in <code>/setup/firefox/distribution/policies.json</code> on the device. eLux rewrites that file at every start, so don't put your own file there.</p>
+          <p>The summary marks settings as <em>overrides eLux</em>, <em>same as eLux</em> or <em>no effect on eLux</em>, and has a button that removes your value so that eLux's is used. A policy you don't set keeps eLux's value: to allow private windows, for example, you have to set <code>DisablePrivateBrowsing</code> to Disabled.</p>
+        </details>
+        <details>
           <summary>Keyboard shortcuts</summary>
           <ul class="keys">
             <li><kbd>/</kbd> search settings</li>
