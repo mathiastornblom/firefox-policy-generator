@@ -1,0 +1,438 @@
+{
+  "schema": 1,
+  "browser": "firefox",
+  "templates": [
+    {
+      "id": "block-device-access",
+      "name": "Block device access from websites",
+      "description": "Websites can't ask for your location, serial ports, MIDI devices, game controllers or virtual reality headsets, and must ask before they reach other devices on the local network. Good for thin clients and shared devices where no web app needs local hardware.",
+      "tags": [
+        "security",
+        "privacy",
+        "thin client",
+        "hardware"
+      ],
+      "author": "mathiastornblom",
+      "notes": "Firefox doesn't support USB, HID or Bluetooth access from websites, so there is nothing to block for those. Camera and microphone still ask; \"Video meetings\" also sets Permissions, so adding one of the two templates after the other replaces that policy.",
+      "policies": {
+        "DefaultSerialGuardSetting": 2,
+        "LocalNetworkAccess": {
+          "Enabled": true,
+          "BlockTrackers": true,
+          "EnablePrompting": true,
+          "Locked": true
+        },
+        "Permissions": {
+          "Location": {
+            "BlockNewRequests": true,
+            "Locked": true
+          },
+          "VirtualReality": {
+            "BlockNewRequests": true,
+            "Locked": true
+          }
+        },
+        "Preferences": {
+          "dom.gamepad.enabled": {
+            "Value": false,
+            "Status": "locked",
+            "Type": "boolean"
+          },
+          "dom.webmidi.enabled": {
+            "Value": false,
+            "Status": "locked",
+            "Type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "company-search-engine",
+      "name": "Company search engine",
+      "description": "Adds your own search service and makes it the default in the address bar, also in private windows. Put your search address in URLTemplate, with {searchTerms} where the search words go.",
+      "tags": [
+        "search",
+        "intranet"
+      ],
+      "author": "mathiastornblom",
+      "review": [
+        "SearchEngines"
+      ],
+      "notes": "Name, Default and DefaultPrivate must be the same text. The built-in search engines stay available; hide them with Remove.",
+      "policies": {
+        "SearchEngines": {
+          "Add": [
+            {
+              "Name": "Company search",
+              "Description": "Search the intranet",
+              "Alias": "company",
+              "Method": "GET",
+              "URLTemplate": "https://search.example.com/?q={searchTerms}"
+            }
+          ],
+          "Default": "Company search",
+          "DefaultPrivate": "Company search",
+          "PreventInstalls": true
+        }
+      }
+    },
+    {
+      "id": "company-start-page",
+      "name": "Company start page and bookmarks",
+      "description": "Opens your intranet at start and on the Home button, and adds a managed folder with company links to the bookmarks toolbar. Users keep their own bookmarks next to it, but can't change the start page. Change the example addresses before you use it.",
+      "tags": [
+        "start page",
+        "bookmarks",
+        "intranet"
+      ],
+      "author": "mathiastornblom",
+      "review": [
+        "Homepage",
+        "ManagedBookmarks"
+      ],
+      "notes": "On eLux: this replaces the start page of every Firefox application in Scout, and eLux's own choice to hide the bookmarks toolbar.",
+      "policies": {
+        "DisplayBookmarksToolbar": "always",
+        "Homepage": {
+          "URL": "https://intranet.example.com/",
+          "Locked": true,
+          "StartPage": "homepage-locked"
+        },
+        "ManagedBookmarks": [
+          {
+            "toplevel_name": "Company links"
+          },
+          {
+            "name": "Intranet",
+            "url": "https://intranet.example.com/"
+          },
+          {
+            "name": "Support",
+            "url": "https://support.example.com/"
+          }
+        ],
+        "OverrideFirstRunPage": "",
+        "OverridePostUpdatePage": "",
+        "ShowHomeButton": true
+      }
+    },
+    {
+      "id": "low-memory-devices",
+      "name": "Devices with little memory",
+      "description": "Lets Firefox unload tabs you haven't used for a while when memory runs low, keeps fewer pages and processes ready in the background, and limits the memory cache. Helps older thin clients with 4 GB of memory or less.",
+      "tags": [
+        "thin client",
+        "performance",
+        "memory"
+      ],
+      "author": "mathiastornblom",
+      "notes": "Firefox has no single policy for this, so the template sets a few preferences. Going back a page can take a little longer. Preferences is one policy: adding this template replaces a Preferences policy you already have.",
+      "policies": {
+        "Preferences": {
+          "browser.cache.memory.capacity": {
+            "Value": 32768,
+            "Status": "default",
+            "Type": "number"
+          },
+          "browser.newtab.preload": {
+            "Value": false,
+            "Status": "default",
+            "Type": "boolean"
+          },
+          "browser.sessionhistory.max_total_viewers": {
+            "Value": 1,
+            "Status": "default",
+            "Type": "number"
+          },
+          "browser.tabs.unloadOnLowMemory": {
+            "Value": true,
+            "Status": "default",
+            "Type": "boolean"
+          },
+          "dom.ipc.processCount": {
+            "Value": 2,
+            "Status": "default",
+            "Type": "number"
+          },
+          "dom.ipc.processCount.webIsolated": {
+            "Value": 1,
+            "Status": "default",
+            "Type": "number"
+          }
+        }
+      }
+    },
+    {
+      "id": "kiosk-single-web-app",
+      "name": "Kiosk: one web app",
+      "description": "Opens one web address at start and on the Home button, and blocks every other site. No private windows, developer tools, bookmarks toolbar, saved passwords or file dialogs, and no access to Firefox's settings for add-ons, profiles or advanced preferences. Change the example address in both places before you use it.",
+      "tags": [
+        "kiosk",
+        "thin client",
+        "web app"
+      ],
+      "author": "mathiastornblom",
+      "review": [
+        "Homepage",
+        "WebsiteFilter"
+      ],
+      "notes": "WebsiteFilter blocks all sites except the ones in Exceptions, so add every address the web app needs, such as its sign-in page. Start Firefox with --kiosk to also hide the address bar and toolbars; no policy does that. On eLux: this replaces the start page of every Firefox application in Scout. Remove Homepage to keep those.",
+      "policies": {
+        "AllowFileSelectionDialogs": false,
+        "BlockAboutAddons": true,
+        "BlockAboutConfig": true,
+        "BlockAboutProfiles": true,
+        "BlockAboutSupport": true,
+        "DisableDeveloperTools": true,
+        "DisableProfileImport": true,
+        "DisableSafeMode": true,
+        "DisableSetDesktopBackground": true,
+        "DisplayBookmarksToolbar": "never",
+        "DontCheckDefaultBrowser": true,
+        "Homepage": {
+          "URL": "https://app.example.com/",
+          "Locked": true,
+          "StartPage": "homepage-locked"
+        },
+        "NewTabPage": false,
+        "OverrideFirstRunPage": "",
+        "OverridePostUpdatePage": "",
+        "PasswordManagerEnabled": false,
+        "PrivateBrowsingModeAvailability": 1,
+        "ShowHomeButton": true,
+        "SkipTermsOfUse": true,
+        "WebsiteFilter": {
+          "Block": [
+            "<all_urls>"
+          ],
+          "Exceptions": [
+            "https://app.example.com/*"
+          ]
+        }
+      }
+    },
+    {
+      "id": "privacy-less-data",
+      "name": "Privacy: send less data",
+      "description": "Turns off features that send typing, browsing or usage data to outside services: usage reports, studies, search suggestions, Firefox Suggest, link prefetching, and sponsored content on the new tab page. Also blocks third-party cookies, trackers and fingerprinting scripts. Users can't turn these back on.",
+      "tags": [
+        "privacy",
+        "GDPR"
+      ],
+      "author": "mathiastornblom",
+      "notes": "Blocking all third-party cookies can break sign-in on sites that use another site for it. If that happens, add those sites to Cookies > Allow, or remove Cookies from the selection: Firefox then keeps third-party cookies separate for each site. On eLux: this turns on tracking protection, which eLux leaves off.",
+      "policies": {
+        "Cookies": {
+          "Behavior": "reject-foreign",
+          "BehaviorPrivateBrowsing": "reject-foreign",
+          "Locked": true
+        },
+        "DisableFeedbackCommands": true,
+        "DisableFirefoxStudies": true,
+        "DisableTelemetry": true,
+        "EnableTrackingProtection": {
+          "Value": true,
+          "Locked": true,
+          "Cryptomining": true,
+          "Fingerprinting": true,
+          "EmailTracking": true
+        },
+        "FirefoxHome": {
+          "SponsoredTopSites": false,
+          "Stories": false,
+          "SponsoredStories": false,
+          "Locked": true
+        },
+        "FirefoxSuggest": {
+          "WebSuggestions": false,
+          "SponsoredSuggestions": false,
+          "OnlineEnabled": false,
+          "Locked": true
+        },
+        "NetworkPrediction": false,
+        "SearchSuggestEnabled": false
+      }
+    },
+    {
+      "id": "proxy-pac-file",
+      "name": "Proxy from a PAC file",
+      "description": "Uses your proxy auto-configuration (PAC) script for every connection, and users can't change the proxy. Put the address of your own PAC file in AutoConfigURL. For a fixed proxy server instead, set Mode to manual and fill in HTTPProxy.",
+      "tags": [
+        "proxy",
+        "network"
+      ],
+      "author": "mathiastornblom",
+      "review": [
+        "Proxy"
+      ],
+      "notes": "On eLux: this replaces the proxy of every Firefox application in Scout.",
+      "policies": {
+        "Proxy": {
+          "Mode": "autoConfig",
+          "AutoConfigURL": "https://proxy.example.com/proxy.pac",
+          "Locked": true
+        }
+      }
+    },
+    {
+      "id": "security-baseline",
+      "name": "Security baseline",
+      "description": "Opens sites over HTTPS only, requires TLS 1.2 or newer, stops users from clicking past certificate and harmful-site warnings, blocks pop-ups and all extensions, and closes about:config. Allow the extensions you need with their own entry in ExtensionSettings.",
+      "tags": [
+        "security",
+        "hardening",
+        "baseline"
+      ],
+      "author": "mathiastornblom",
+      "notes": "Intranet sites that only work over plain HTTP show a warning first; list them in HttpAllowlist. Sites with a certificate from your own authority stop working unless Firefox trusts it; add it with the Certificates policy. On eLux: this stops users from clicking past certificate and Safe Browsing warnings, which eLux allows.",
+      "policies": {
+        "BlockAboutConfig": true,
+        "DisableSecurityBypass": {
+          "InvalidCertificate": true,
+          "SafeBrowsing": true
+        },
+        "ExtensionSettings": {
+          "*": {
+            "installation_mode": "blocked"
+          }
+        },
+        "HttpsOnlyMode": "force_enabled",
+        "PopupBlocking": {
+          "Locked": true
+        },
+        "SSLVersionMin": "tls1.2"
+      }
+    },
+    {
+      "id": "shared-pc-no-traces",
+      "name": "Shared PC: nothing left behind",
+      "description": "For devices that many people use in turn. Firefox clears history, cookies, cache, form data, open sessions and site settings every time it closes, never saves passwords, addresses or cards, and doesn't let people sign in to a Mozilla account.",
+      "tags": [
+        "shared device",
+        "privacy",
+        "thin client"
+      ],
+      "author": "mathiastornblom",
+      "notes": "Data is cleared when Firefox closes, so each user must close it. Downloaded files stay on the device. Newer Firefox versions also have ClearOnShutdown, which replaces SanitizeOnShutdown; this template uses SanitizeOnShutdown because it also works in Firefox ESR.",
+      "policies": {
+        "AutofillAddressEnabled": false,
+        "AutofillCreditCardEnabled": false,
+        "BlockAboutProfiles": true,
+        "DisableAccounts": true,
+        "DisableFormHistory": true,
+        "DisableProfileImport": true,
+        "PasswordManagerEnabled": false,
+        "SanitizeOnShutdown": {
+          "Cache": true,
+          "Cookies": true,
+          "FormData": true,
+          "History": true,
+          "Sessions": true,
+          "SiteSettings": true,
+          "Locked": true
+        }
+      }
+    },
+    {
+      "id": "single-sign-on-kerberos",
+      "name": "Single sign-on with Kerberos",
+      "description": "Signs users in to intranet sites automatically with their Kerberos (SPNEGO) or NTLM sign-in instead of a password prompt, for the sites you list. Users can't change the list. Put your own addresses in SPNEGO and NTLM.",
+      "tags": [
+        "single sign-on",
+        "Kerberos",
+        "authentication",
+        "intranet"
+      ],
+      "author": "mathiastornblom",
+      "review": [
+        "Authentication"
+      ],
+      "notes": "Add a site to Delegated only when it has to pass the user's ticket on to another server. Remove NTLM if your sites use Kerberos only. On eLux: with proxy credential passthrough on, add the proxy host to SPNEGO as well, because this replaces eLux's own value.",
+      "policies": {
+        "Authentication": {
+          "SPNEGO": [
+            "https://intranet.example.com"
+          ],
+          "NTLM": [
+            "https://intranet.example.com"
+          ],
+          "Locked": true
+        }
+      }
+    },
+    {
+      "id": "thin-client-baseline",
+      "name": "Thin client baseline",
+      "description": "A calm starting point for shared thin clients: no welcome pages, terms or default-browser prompt, no feature tips, no saved passwords or imported data, no usage reports or studies, and no updates from inside Firefox, because they come with the system image.",
+      "tags": [
+        "thin client",
+        "UniconOS",
+        "baseline"
+      ],
+      "author": "mathiastornblom",
+      "notes": "DisableAppUpdate turns off Firefox's own updates. Remove it on devices where Firefox keeps itself up to date.",
+      "policies": {
+        "DisableAppUpdate": true,
+        "DisableFirefoxStudies": true,
+        "DisableProfileImport": true,
+        "DisableTelemetry": true,
+        "DontCheckDefaultBrowser": true,
+        "NoDefaultBookmarks": true,
+        "OverrideFirstRunPage": "",
+        "OverridePostUpdatePage": "",
+        "PasswordManagerEnabled": false,
+        "ShowHomeButton": true,
+        "SkipTermsOfUse": true,
+        "UserMessaging": {
+          "ExtensionRecommendations": false,
+          "FeatureRecommendations": false,
+          "UrlbarInterventions": false,
+          "SkipOnboarding": true,
+          "MoreFromMozilla": false,
+          "FirefoxLabs": false,
+          "Locked": true
+        }
+      }
+    },
+    {
+      "id": "video-meetings",
+      "name": "Video meetings: camera, microphone and screen sharing",
+      "description": "Lets your meeting service use the camera and microphone and show notifications without asking every time, and allows it to share the screen. Other sites still have to ask. Replace the example meeting address with the services you use.",
+      "tags": [
+        "video calls",
+        "webcam",
+        "microphone",
+        "thin client"
+      ],
+      "author": "mathiastornblom",
+      "review": [
+        "Permissions"
+      ],
+      "notes": "List each address without a path, for example https://meet.example.com. Wildcards don't work here. \"Block device access from websites\" also sets Permissions, so adding one of the two templates after the other replaces that policy.",
+      "policies": {
+        "Permissions": {
+          "Camera": {
+            "Allow": [
+              "https://meet.example.com"
+            ]
+          },
+          "Microphone": {
+            "Allow": [
+              "https://meet.example.com"
+            ]
+          },
+          "ScreenShare": {
+            "Allow": [
+              "https://meet.example.com"
+            ]
+          },
+          "Notifications": {
+            "Allow": [
+              "https://meet.example.com"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

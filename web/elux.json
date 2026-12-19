@@ -1,0 +1,150 @@
+{
+  "about": "Policies that eLux sets for Firefox itself. Each time Firefox starts, eLux begins with its defaults file, adds the settings under launch, and then merges the files in /setup/firefox/policies/ on top in name order. So a file there always wins over eLux, whatever its name.",
+  "defaultsFile": "/usr/share/firefox/policies/unicon.json",
+  "merged": [
+    "Handlers",
+    "Preferences"
+  ],
+  "defaults": {
+    "BlockAboutAddons": true,
+    "BlockAboutConfig": true,
+    "BlockAboutProfiles": true,
+    "BlockAboutSupport": true,
+    "DisableSetDesktopBackground": true,
+    "DisableMasterPasswordCreation": true,
+    "DisableAppUpdate": true,
+    "DisableDeveloperTools": true,
+    "DisableFeedbackCommands": true,
+    "DisableFirefoxScreenshots": true,
+    "DisableFirefoxAccounts": true,
+    "DisableFirefoxStudies": true,
+    "DisableForgetButton": true,
+    "DisableFormHistory": true,
+    "DisablePocket": true,
+    "DisablePrivateBrowsing": true,
+    "DisableProfileImport": true,
+    "DisableProfileRefresh": true,
+    "DisableSafeMode": true,
+    "DisableSecurityBypass": {
+      "InvalidCertificate": false,
+      "SafeBrowsing": false
+    },
+    "DisableSystemAddonUpdate": true,
+    "DisableTelemetry": true,
+    "DisplayBookmarksToolbar": false,
+    "DisplayMenuBar": false,
+    "DontCheckDefaultBrowser": true,
+    "EnableTrackingProtection": {
+      "Value": false,
+      "Locked": false
+    },
+    "NoDefaultBookmarks": true,
+    "OfferToSaveLogins": false,
+    "OverrideFirstRunPage": "",
+    "InstallAddonsPermission": {
+      "Default": false
+    },
+    "Handlers": {
+      "mimeTypes": {
+        "application/x-ica": {
+          "action": "useSystemDefault",
+          "ask": false
+        },
+        "application/rdp": {
+          "action": "useSystemDefault",
+          "ask": false
+        },
+        "application/x-rdp": {
+          "action": "useSystemDefault",
+          "ask": false
+        }
+      }
+    }
+  },
+  "unused": {
+    "FlashPlugin": {
+      "Default": false,
+      "Locked": false
+    }
+  },
+  "launch": {
+    "Proxy": {
+      "when": "when the Firefox application has a proxy setting in Scout",
+      "sets": "the application's proxy and exceptions, locked",
+      "fixed": {
+        "Locked": true
+      },
+      "lost": "The proxy of every Firefox application in Scout is then ignored."
+    },
+    "Homepage": {
+      "when": "when the Firefox application has a start page in Scout",
+      "sets": "the application's start page, locked",
+      "fixed": {
+        "Locked": true
+      },
+      "lost": "The start page of every Firefox application in Scout is then ignored."
+    },
+    "SecurityDevices": {
+      "when": "when a PKCS #11 module for smart cards is active on the device",
+      "sets": "that module, under the name \"Unicon PKCS #11 Wrapper\"",
+      "lost": "Add that module to your value too, or smart cards stop working in Firefox."
+    },
+    "RequestedLocales": {
+      "when": "at every start",
+      "sets": "the desktop language of the device",
+      "lost": "Firefox then no longer follows the desktop language."
+    },
+    "Certificates": {
+      "when": "when there are certificates in /setup/cacerts/browser/ or /setup/cacerts/firefox/",
+      "sets": "Install, with the file name of each certificate",
+      "lost": "List those file names under Install in your value too, so Firefox keeps installing them."
+    },
+    "Authentication": {
+      "when": "when proxy credential passthrough is on in the network profile",
+      "sets": "SPNEGO for the proxy host, and AllowProxies",
+      "fixed": {
+        "AllowProxies": {
+          "SPNEGO": true
+        }
+      },
+      "lost": "Add the proxy host to SPNEGO in your value too, or sign-in to the proxy stops working."
+    },
+    "Handlers": {
+      "when": "when SuppressPrompts is on in the device's browser settings and a Citrix address is known",
+      "sets": "the Citrix links open without asking",
+      "fixed": {
+        "schemes": {
+          "receiver": {
+            "action": "useSystemDefault",
+            "ask": false
+          },
+          "citrixweb": {
+            "action": "useSystemDefault",
+            "ask": false
+          },
+          "citrixapp": {
+            "action": "useSystemDefault",
+            "ask": false
+          },
+          "ctxaadsso": {
+            "action": "useSystemDefault",
+            "ask": false
+          },
+          "ctxlinuxamloauth": {
+            "action": "useSystemDefault",
+            "ask": false
+          },
+          "citrixauthwebviewdone": {
+            "action": "useSystemDefault",
+            "ask": false
+          }
+        }
+      }
+    },
+    "AutoLaunchProtocolsFromOrigins": {
+      "when": "when SuppressPrompts is on in the device's browser settings and a Citrix address is known",
+      "sets": "the Citrix links for the StoreFront addresses and the trusted addresses in Scout",
+      "lost": "Firefox then asks again before it opens Citrix links, unless your value lists them too."
+    }
+  }
+}

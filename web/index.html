@@ -16,11 +16,14 @@
       <div class="head-right">
         <span id="schemaInfo" class="muted small">Loading policy reference…</span>
         <button id="refreshSchema" class="btn-link small" type="button" title="Download the newest policy reference from Mozilla">Refresh</button>
-        <button id="importBtn" class="btn-outline" type="button">Import…</button>
+        <button id="templatesBtn" class="btn-outline" type="button" title="Start from a ready-made set of settings">Templates</button>
+        <button id="importBtn" class="btn-outline" type="button" title="Load a policy file you made before (or drop it on the page)">Import…</button>
         <input id="importFile" type="file" accept=".json,application/json" hidden>
+        <button id="helpBtn" class="help-btn" type="button" title="Help (press ?)" aria-label="Help">?</button>
       </div>
     </header>
     <div id="dlBanner" class="banner" role="status" aria-live="polite" hidden></div>
+    <div id="notice" class="banner" role="status" aria-live="polite" hidden></div>
 
     <div class="body">
       <nav class="steps">
@@ -144,6 +147,155 @@
           <button id="edCancel" class="btn-outline" type="button">Cancel</button>
         </div>
       </footer>
+    </div>
+  </div>
+
+  <!-- Templates panel -->
+  <div id="tplPanel" class="drawer-backdrop" hidden>
+    <div class="drawer drawer-narrow" role="dialog" aria-modal="true" aria-labelledby="tplTitle">
+      <header class="page-head">
+        <div>
+          <h1 id="tplTitle">Templates</h1>
+          <div class="subtitle">Ready-made sets of settings to start from</div>
+        </div>
+        <button id="tplClose" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </header>
+      <div class="drawer-body">
+        <p class="hint tpl-intro">Pick a template to <strong>add</strong> its settings to your selection, or to <strong>replace</strong> your selection with it. Then change what you need in Select Settings before you download. Every value is checked against Mozilla's policy reference; settings that don't fit, or that the chosen version doesn't have, are left out and listed.</p>
+        <div class="tpl-tools">
+          <input id="tplSearch" type="search" placeholder="Search templates">
+          <span id="tplSource" class="muted small"></span>
+          <button id="tplRefresh" class="btn-link small" type="button" title="Download the community templates again">Refresh</button>
+        </div>
+        <div id="tplList" class="tpl-list"></div>
+        <details id="tplSources" class="ed-section tpl-save">
+          <summary>Template sources</summary>
+          <div class="ed-text">
+            <p>Templates come from the community repository and from the template repositories it lists. You can also add any repository that uses the same layout, such as your team's own: type <code>owner/name</code> or paste its GitHub link. Templates from sources you add are not reviewed by anyone else, so look at their settings before you use them.</p>
+            <ul id="tplSourceList" class="tpl-sources"></ul>
+            <div class="row tpl-add">
+              <input id="tplSourceInput" type="text" placeholder="owner/name or https://github.com/owner/name">
+              <button id="tplSourceAdd" class="btn-outline btn-small" type="button">Add source</button>
+            </div>
+            <p id="tplSourceMsg" class="hint"></p>
+          </div>
+        </details>
+        <details id="tplSave" class="ed-section tpl-save">
+          <summary>Save your selection as a template</summary>
+          <div class="ed-text">
+            <p>Downloads your current selection as a template file. Load it again later with <strong>Import…</strong>, keep it with your other configuration, or share it with others: add it to the <a id="tplRepoLink" href="#" target="_blank" rel="noopener">community templates repository</a> with a pull request (its CONTRIBUTING page explains how).</p>
+            <div class="tpl-form">
+              <label>Name <input id="tplName" type="text" maxlength="80" placeholder="Kiosk for the reception desk"></label>
+              <label>Description <textarea id="tplDesc" rows="3" placeholder="What it does and who it is for"></textarea></label>
+              <label>Tags <input id="tplTags" type="text" placeholder="kiosk, thin client"></label>
+              <div class="row">
+                <button id="tplDownload" class="btn-outline btn-small" type="button">Download template</button>
+                <span id="tplSaveMsg" class="muted small"></span>
+              </div>
+            </div>
+          </div>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <!-- Help panel -->
+  <div id="helpPanel" class="drawer-backdrop" hidden>
+    <div class="drawer drawer-narrow" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+      <header class="page-head">
+        <div>
+          <h1 id="helpTitle">Help</h1>
+          <div class="subtitle">How to build a policy file</div>
+        </div>
+        <button id="helpClose" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </header>
+      <div class="drawer-body help">
+        <div class="help-actions">
+          <button id="tourBtn" class="btn-primary btn-small" type="button">Take the tour</button>
+          <a class="small" href="https://github.com/mathiastornblom/firefox-policy-generator#readme" target="_blank" rel="noopener">Full guide on GitHub ↗</a>
+        </div>
+
+        <h2>Quick start</h2>
+        <ol>
+          <li>Pick the <strong>channel</strong> (Firefox, Firefox ESR or Firefox Enterprise) and the <strong>version</strong> your devices run in the toolbar.</li>
+          <li>Start from a <strong>template</strong>, <strong>import</strong> a file you made before, or start empty.</li>
+          <li>Find settings by category or search, tick the ones you want and set their values.</li>
+          <li>Click <strong>Next</strong>. In the summary, check the list and choose the format and file name.</li>
+          <li>Click <strong>Download</strong> and put the file on your devices.</li>
+        </ol>
+
+        <details open>
+          <summary>Finding settings</summary>
+          <p>Click a category under <em>View by category</em>; the number shows how many settings you picked there. <em>Search</em> looks in names, descriptions and categories: press <kbd>/</kbd> to jump there and <kbd>Esc</kbd> to clear it. Click <strong>›</strong> on a row to read what a setting does, which versions support it, and a link to Mozilla's documentation.</p>
+          <p>Only settings that exist in the chosen channel and version are listed. Pick <em>Latest</em> for the newest version.</p>
+        </details>
+        <details>
+          <summary>Selecting and editing</summary>
+          <p>Tick the box on a row to include the setting with its default value. For on/off settings, <strong>Enable</strong> and <strong>Disable</strong> switch it in one click. <strong>Edit</strong> (or double-click the name) opens a form that fits the setting. Settings with several options have a tickbox for each option; only the ticked ones are written. <em>Edit as JSON</em> shows the raw value. <em>Use default value</em> leaves the setting out.</p>
+          <p>Many names start with <em>Disable</em> or <em>Block</em>: setting <code>DisableTelemetry</code> to Enabled turns telemetry <em>off</em>.</p>
+          <p>A greyed row with a padlock has no effect because another selected setting overrides it. Hover over it to see which one. The <span class="tag warn">restart</span> tag means Firefox must restart before the setting applies.</p>
+          <p><em>View selected only</em> shows just your selection, and <strong>Clear all</strong> starts over.</p>
+        </details>
+        <details>
+          <summary>Locking a setting so users can't change it</summary>
+          <p>Firefox has no separate level for settings that users may change. Most policies are enforced: users can't change them. Some policies have a <strong>Locked</strong> option, for example <code>Homepage</code>, <code>Proxy</code>, <code>Cookies</code> and <code>FirefoxHome</code>. There, your values are usually only a starting point that users can change, until you open <strong>Edit</strong> and set <code>Locked</code> to <em>true</em>. Read the description of each setting; in <code>Authentication</code> and <code>SanitizeOnShutdown</code>, values are locked unless you set <code>Locked</code> to <em>false</em>.</p>
+          <p>In <code>Preferences</code>, each entry has a <code>Status</code>: <code>locked</code> sets the value and stops users from changing it, and <code>default</code> sets a value they can change.</p>
+        </details>
+        <details>
+          <summary>Templates and template sources</summary>
+          <p><strong>Templates</strong> are ready-made sets of settings, such as a kiosk, a shared PC or a privacy baseline. They come from a community repository on GitHub, downloaded when the program starts; a copy is built in for when you are offline.</p>
+          <p><em>Add to selection</em> merges a template into what you have; <em>Replace selection</em> starts from the template alone. A setting is added or replaced as a whole: a template with <code>Preferences</code> or <code>Permissions</code> replaces yours instead of merging the entries. <em>Show settings</em> marks those first. Settings marked <span class="tag review">check value</span> hold an example, such as an intranet address: edit them before you download.</p>
+          <p>To make your own, select the settings and use <em>Save your selection as a template</em> at the bottom of the Templates panel. Under <em>Template sources</em> you can add your team's own template repository on GitHub. Nobody else reviews those templates, so look at their settings before you use them.</p>
+        </details>
+        <details>
+          <summary>Import and saved selection</summary>
+          <p>Your selection, channel, version, format and file name are saved in this browser and come back the next time you start the program.</p>
+          <p><strong>Import…</strong> (or drop a file on the page) loads a policy file or a template file you made before and <strong>replaces</strong> your selection with it. Both output formats work, with or without the <code>"policies"</code> wrapper. Settings that Mozilla's reference doesn't have, or with a value that doesn't fit, are skipped and listed. To keep your selection, use <em>Add to selection</em> in Templates instead.</p>
+        </details>
+        <details>
+          <summary>Putting the file on devices</summary>
+          <p><strong>UniconOS / eLux:</strong> keep the <em>UniconOS</em> format. In the Scout Console, open <em>Advanced device configuration → Files</em> and add the file with the destination <code>/setup/firefox/policies/</code> plus a file name. Restart the devices. You can use several files in that folder: they are merged in alphabetical order, and when two files set the same policy, the file whose name sorts later wins.</p>
+          <p><strong>Other systems:</strong> choose the <em>Standard policies.json</em> format and name the file <code>policies.json</code>. On Linux, put it in <code>/etc/firefox/policies/</code>. On Windows, put it in a folder named <code>distribution</code> next to the Firefox program file. On macOS, Mozilla recommends a configuration profile instead, because adding a file inside the app breaks its signature. <a href="https://firefox-admin-docs.mozilla.org/guides/policies-configuration/" target="_blank" rel="noopener">Mozilla's guide ↗</a> has the details, also for Flatpak. Restart Firefox afterwards.</p>
+          <p>To check that a device has the policies, open <code>about:policies</code> in Firefox there. Its <em>Errors</em> page lists settings Firefox could not use.</p>
+        </details>
+        <details>
+          <summary>Settings eLux sets itself</summary>
+          <p>eLux has its own policies for Firefox, for example no <code>about:config</code>, private windows or developer tools, and it adds the proxy and start page of the Firefox application in Scout, the desktop language and the device's certificates. In the <em>UniconOS</em> format, these settings carry an <span class="tag elux">eLux</span> tag; click <strong>›</strong> to see what eLux sets and when.</p>
+          <p>Each time Firefox starts, eLux merges your files on top of its own settings. So <strong>your file always wins over eLux</strong>, whatever its name. A policy is replaced as a whole, for every Firefox application on the device: with <code>Homepage</code> in your file, the start pages in Scout are ignored. Only <code>Handlers</code> and <code>Preferences</code> are merged entry by entry. The merged result is in <code>/setup/firefox/distribution/policies.json</code> on the device. eLux rewrites that file at every start, so don't put your own file there.</p>
+          <p>The summary marks settings as <em>overrides eLux</em>, <em>same as eLux</em> or <em>no effect on eLux</em>, and has a button that removes your value so that eLux's is used. A policy you don't set keeps eLux's value: to allow private windows, for example, you have to set <code>DisablePrivateBrowsing</code> to Disabled.</p>
+        </details>
+        <details>
+          <summary>Keyboard shortcuts</summary>
+          <ul class="keys">
+            <li><kbd>/</kbd> search settings</li>
+            <li><kbd>Esc</kbd> clear the search, or close a panel</li>
+            <li><kbd>?</kbd> open this help</li>
+            <li><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd> save in Edit Setting</li>
+            <li><kbd>←</kbd> <kbd>→</kbd> move through the tour, <kbd>Esc</kbd> to leave it</li>
+          </ul>
+        </details>
+        <details>
+          <summary>When the policy reference can't be downloaded</summary>
+          <p>The program downloads Mozilla's newest policy reference each time it starts. If a firewall or proxy blocks it, a yellow bar explains why and the built-in copy is used instead, so policies newer than that copy are missing. Allow HTTPS access to <code>raw.githubusercontent.com</code>, or start the program with <code>HTTPS_PROXY</code> set when you are behind a proxy. <strong>Refresh</strong> at the top right tries again.</p>
+          <p>Templates come from the same address. If they can't be downloaded, the Templates panel says why and shows the built-in ones.</p>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <!-- Guided tour -->
+  <div id="tour" class="tour" hidden>
+    <div id="tourHole" class="tour-hole"></div>
+    <div id="tourCard" class="tour-card" role="dialog" aria-modal="true" aria-labelledby="tourTitle">
+      <div class="tour-step muted small" id="tourStep"></div>
+      <h3 id="tourTitle"></h3>
+      <p id="tourText"></p>
+      <div class="tour-buttons">
+        <button id="tourSkip" class="btn-link small" type="button">Skip tour</button>
+        <span class="spacer"></span>
+        <button id="tourBack" class="btn-outline btn-small" type="button">Back</button>
+        <button id="tourNext" class="btn-primary btn-small" type="button">Next</button>
+      </div>
     </div>
   </div>
 
