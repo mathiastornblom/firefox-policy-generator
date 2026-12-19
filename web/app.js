@@ -242,6 +242,7 @@ function boolField(example, top) {
   return {
     el: box,
     bool: true,
+    def: example !== false,
     get: () => on.checked,
     set: (v) => { if (typeof v !== "boolean") return false; (v ? on : off).checked = true; return true; },
   };
@@ -537,7 +538,7 @@ function buildRow(p) {
   dtd.append(dt);
   detail.append(el("td"), el("td"), dtd);
 
-  Object.assign(p, { tr, detail, cb, lock, reviewTag: review, eluxTag, nameCell: tdN, dt, valueCell: tdV, quick });
+  Object.assign(p, { tr, detail, cb, lock, reviewTag: review, eluxTag, nameCell: tdN, dt, valueCell: tdV, actions: tdA, quick });
   tr.addEventListener("mouseenter", (e) => showLockTip(p, e));
   tr.addEventListener("mousemove", moveLockTip);
   tr.addEventListener("mouseleave", hideLockTip);
@@ -545,6 +546,8 @@ function buildRow(p) {
   cb.addEventListener("change", () => {
     if (cb.checked && lockHits(p).length) { cb.checked = false; return; }
     p.enabled = cb.checked;
+    // Ticking an on/off setting starts it at its default value.
+    if (p.enabled && p.form.bool) { p.set(p.form.def); p.review = false; }
     changed();
   });
   exp.addEventListener("click", () => {
@@ -556,10 +559,8 @@ function buildRow(p) {
   tdN.addEventListener("dblclick", () => openEditor(p));
   edit.addEventListener("click", () => openEditor(p));
   quick.addEventListener("click", () => {
-    // Boolean policies get a one-click Enable / Disable.
-    const now = p.enabled && p.get([]) === true;
-    p.set(!now);
-    p.enabled = true;
+    // On/off settings flip between Enabled and Disabled in one click.
+    p.set(p.get([]) !== true);
     p.review = false;
     changed();
   });
@@ -633,7 +634,9 @@ function refreshRow(p) {
   p.valueCell.title = s.title;
   const isBool = !!p.form.bool;
   p.quick.hidden = !isBool;
-  if (isBool) p.quick.textContent = p.enabled && p.get([]) === true ? "Disable" : "Enable";
+  // Actions show only on ticked rows. The quick button offers the opposite of the current value.
+  p.actions.classList.toggle("off", !p.enabled);
+  if (isBool) p.quick.textContent = p.get([]) === true ? "Disable" : "Enable";
   // A setting that another selected setting switches off is greyed out and locked.
   // It can still be unticked or edited if it was selected before the conflict.
   const locked = lockHits(p).length > 0;
@@ -805,7 +808,7 @@ function renderCounts() {
 // Something about the selection or a value changed.
 function changed() {
   renderTable();
-  if (state.step === 2) renderSummary();
+  renderSummary();
   if (!$("tplPanel").hidden) renderTemplates();
   save();
 }
@@ -1353,7 +1356,7 @@ const TOUR = [
   { sel: ["#channel", "#version"], title: "Channel and version", text: "Choose what your devices run: Firefox, Firefox ESR or Firefox Enterprise, and the version. Only settings that exist there are listed and written to the file." },
   { sel: [".cats"], title: "Categories", text: "Browse settings by category. The number next to a category shows how many settings you picked there." },
   { sel: ["#search"], title: "Search", text: "Search names, descriptions and categories. Press / to jump here from anywhere, Esc to clear." },
-  { sel: ["#rows tr.row"], title: "A setting", text: "Tick the box to include a setting. › shows what it does and which versions support it. On/off settings get Enable and Disable buttons, and Edit opens a form for the value." },
+  { sel: ["#rows tr.row"], title: "A setting", text: "Tick the box to include a setting. Its buttons then appear on the right: Edit opens a form for the value, and on/off settings get a button that flips them. › shows what a setting does and which versions support it." },
   { sel: ["#templatesBtn"], title: "Templates", text: "Start from a ready-made set, such as a kiosk, a shared PC or a privacy baseline. Templates come from a community repository on GitHub, and you can save your own selection as a template." },
   { sel: ["#importBtn"], title: "Import", text: "Load a policy file you made before, or drop it anywhere on the page. Your selection is also saved in this browser and comes back next time." },
   { sel: [".steps"], title: "Summary and download", text: "When you're done, click Next (bottom left) to go to the Summary. There you check the list, pick the format (UniconOS by default), name the file and download it." },
