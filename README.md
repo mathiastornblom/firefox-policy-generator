@@ -54,7 +54,7 @@ Behind a proxy, set `HTTPS_PROXY` before starting, for example:
 HTTPS_PROXY=http://proxy.example:8080 ./firefox-policy-generator-*-darwin-*
 ```
 
-The program starts a small web server on your own computer (`http://127.0.0.1:8765`) and opens it in your browser. Nothing is sent anywhere except the download of Mozilla's policy reference from GitHub. Close the window or press **Ctrl+C** to quit.
+The program starts a small web server on your own computer (`http://127.0.0.1:8765`) and opens it in your browser. Nothing is sent anywhere; the only downloads are Mozilla's policy reference and the template lists, all from GitHub. Close the window or press **Ctrl+C** to quit.
 
 ## Build a policy file
 
@@ -77,9 +77,25 @@ The screen works like a policy editor in a management console: two steps on the 
 
 Lists every selected setting with its value, with **Edit** and **Remove** on each row. On the right, choose the *Format* and *File name* and check the file preview, then click **Download** (or **Copy**). Errors such as invalid JSON are shown above the preview.
 
+### Start from a template
+
+Click **Templates** at the top right to start from a ready-made set of settings, such as *Kiosk: one web app*, *Shared PC: nothing left behind*, *Privacy: send less data*, *Security baseline* or *Thin client baseline*. **Add to selection** merges a template into your selection; **Replace selection** starts from the template alone. **Show settings** lists what a template sets, and marks values that would replace ones you already chose. A setting is added or replaced as a whole: a template with `Preferences` or `Permissions` replaces yours instead of merging the entries.
+
+Templates come from the community repository [mathiastornblom/browser-policy-templates](https://github.com/mathiastornblom/browser-policy-templates) (the `firefox/` folder, shared with the Chromium and Edge generators). The program downloads the newest list when it starts and keeps a built-in copy for when it is offline or GitHub is blocked; the panel says which one you see, and **Refresh** downloads again.
+
+Every value is checked against Mozilla's policy reference when you load a template. Settings that don't exist or have the wrong type of value are skipped, and settings the chosen version doesn't have are left out of the file; a bar at the top lists them. Firefox has no recommended level, so a template's `recommended` settings are skipped too. Some templates hold example values, such as an intranet address: those settings are marked **check value** in the table and the summary until you edit them.
+
+**Template sources** (at the bottom of the panel) lists where the templates come from: the community repository, the template repositories it lists in its `sources.json`, and any repository you add yourself. Type `owner/name` or paste a GitHub link and click **Add source** to read your team's own template repository; it must be public and have the same layout (`firefox/index.json`). Templates from other sources say where they come from, and nobody reviews the ones you add yourself. Sources you add are saved in the browser, like your selection.
+
+To make your own, select the settings and open **Save your selection as a template** at the bottom of the Templates panel. It downloads a template file that you can load again with **Import…**, or share by adding it to the community repository with a pull request (see its CONTRIBUTING page).
+
+### Help and guided tour
+
+The **?** button at the top right (or the `?` key) opens a help panel with a quick start and short explanations of every part of the program, and a button to take the guided tour. The tour starts by itself the first time you open the program, and points out the toolbar, categories, search, a setting row, Templates, Import and the summary.
+
 ### Import an earlier file
 
-Click **Import…** at the top right, or drag a `.json` file onto the page. Both formats are accepted (with or without the `"policies"` wrapper). The settings and their values are loaded and the list switches to *View selected only*. Anything not in Mozilla's reference, or not available in the selected version, is reported.
+Click **Import…** at the top right, or drag a `.json` file onto the page. Both formats are accepted (with or without the `"policies"` wrapper). The settings and their values are loaded and the list switches to *View selected only*. This replaces your current selection. Anything not in Mozilla's reference, or with a value that doesn't fit, is skipped, and settings the selected version doesn't have are left out of the file; a bar at the top lists them. Template files work too.
 
 Your current selection is also saved in the browser and comes back the next time you start the program.
 
@@ -123,7 +139,9 @@ The conflict rules are worked out each time the policy reference is loaded, from
 -addr string     address to listen on (default "127.0.0.1:8765"; port 0 picks a free port)
 -no-browser      do not open a web browser automatically
 -schema-url      where to download policies-schema.json from (for a local mirror)
--offline         use the built-in copy of the policy reference instead of downloading it
+-community-url   where to download the community templates from (default: the firefox/index.json of browser-policy-templates), for example a fork
+-sources-url     where to read the list of other template repositories from (default: the sources.json of browser-policy-templates)
+-offline         use the built-in copies of the policy reference and community templates instead of downloading them
 -version         print the version and exit
 ```
 
@@ -149,9 +167,17 @@ To refresh the built-in offline copy of the reference:
 curl -fsSL -o schema/policies-schema.json https://raw.githubusercontent.com/mozilla/enterprise-admin-reference/main/schema/policies-schema.json
 ```
 
+To refresh the built-in copy of the community templates:
+
+```bash
+curl -fsSL -o community/firefox.json https://raw.githubusercontent.com/mathiastornblom/browser-policy-templates/main/firefox/index.json
+```
+
+`go test ./...` then checks every setting in it: it must exist in the reference, have a value that fits, work on Linux, not be deprecated, and not be switched off by another setting in the same template.
+
 ## Releases
 
-Releases are built by GitHub Actions (`.github/workflows/release.yml`). Pushing a tag that starts with `v` builds binaries for Windows, macOS and Linux (amd64 and arm64), bundles the newest policy reference as the offline copy, and publishes them on the Releases page:
+Releases are built by GitHub Actions (`.github/workflows/release.yml`). Pushing a tag that starts with `v` builds binaries for Windows, macOS and Linux (amd64 and arm64), bundles the newest policy reference and community templates as the offline copies, and publishes them on the Releases page:
 
 ```bash
 git tag v1.0.0

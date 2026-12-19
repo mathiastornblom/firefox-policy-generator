@@ -153,8 +153,15 @@ func newHTTPClient(timeout time.Duration) *http.Client {
 	tr.DialContext = (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 	tr.TLSHandshakeTimeout = 10 * time.Second
 	tr.ResponseHeaderTimeout = 20 * time.Second
-	return &http.Client{Timeout: timeout, Transport: tr}
+	c := &http.Client{Timeout: timeout, Transport: tr}
+	if newHTTPClientHook != nil {
+		newHTTPClientHook(c)
+	}
+	return c
 }
+
+// newHTTPClientHook lets tests change the HTTP clients, for example to trust a test server.
+var newHTTPClientHook func(*http.Client)
 
 type httpStatusError struct {
 	code int
@@ -192,9 +199,12 @@ func (c countingReader) Read(p []byte) (int, error) {
 }
 
 // friendlyError explains a download error in plain language.
-func friendlyError(err error) string {
+func friendlyError(err error) string { return friendlyErrorFor(schemaURL, err) }
+
+// friendlyErrorFor explains an error downloading from rawURL in plain language.
+func friendlyErrorFor(rawURL string, err error) string {
 	host := "the download server"
-	if u, e := url.Parse(schemaURL); e == nil && u.Host != "" {
+	if u, e := url.Parse(rawURL); e == nil && u.Host != "" {
 		host = u.Host
 	}
 	var dnsErr *net.DNSError
@@ -223,6 +233,10 @@ func friendlyError(err error) string {
 		return "There is no network route to the internet. The computer may be offline."
 	case errors.As(err, &netErr) && netErr.Timeout():
 		return fmt.Sprintf("The connection to %s timed out. A firewall may be silently blocking it, or the network is very slow.", host)
+	case errors.Is(err, errEmptyIndex):
+		return "The template list there has no templates yet."
+	case errors.Is(err, errParse) && rawURL != schemaURL:
+		return "The file was downloaded but could not be read. Its format may have changed."
 	case errors.Is(err, errParse):
 		return "The policy reference was downloaded but could not be read. A proxy may have returned a block page instead, or the format has changed."
 	}
