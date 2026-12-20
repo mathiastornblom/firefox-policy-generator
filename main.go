@@ -33,9 +33,11 @@ func main() {
 	noBrowser := flag.Bool("no-browser", false, "do not open a web browser automatically")
 	offline := flag.Bool("offline", false, "do not download anything; use the policy reference and templates built into this program")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	noUpdateCheck := flag.Bool("no-update-check", false, "do not ask GitHub whether a newer version of this program is out")
 	flag.StringVar(&schemaURL, "schema-url", defaultSchemaURL, "where to download the policy reference (policies-schema.json) from")
 	flag.StringVar(&communityURL, "community-url", defaultCommunityURL, "where to download the community templates index from")
 	flag.StringVar(&sourcesURL, "sources-url", defaultSourcesURL, "where to download the list of other template repositories (sources.json) from")
+	flag.StringVar(&releasesURL, "releases-url", defaultReleasesURL, "where to ask for the list of releases of this program")
 	flag.Parse()
 
 	if *showVersion {
@@ -45,6 +47,14 @@ func main() {
 
 	cache := &schemaCache{}
 	community := &communityCache{}
+	updates := &updateChecker{}
+	updateSkip := ""
+	switch {
+	case *offline:
+		updateSkip = "offline mode"
+	case *noUpdateCheck:
+		updateSkip = "turned off with -no-update-check"
+	}
 	static, err := fs.Sub(webFS, "web")
 	if err != nil {
 		log.Fatal(err)
@@ -93,6 +103,14 @@ func main() {
 		json.NewEncoder(w).Encode(map[string]any{"version": version, "offline": *offline})
 	})
 
+	mux.HandleFunc("/api/update", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		enc := json.NewEncoder(w)
+		enc.SetEscapeHTML(false)
+		enc.Encode(updates.get(version, updateSkip))
+	})
+
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil && *addr == defaultAddr {
 		// The usual port is busy (maybe another copy is running): pick any free port.
@@ -108,6 +126,7 @@ func main() {
 	// Start downloading the policy reference now, so the page has it sooner.
 	go cache.get(*offline, false)
 	go community.get(*offline, false)
+	go updates.get(version, updateSkip)
 
 	fmt.Printf("Firefox Policy Generator %s\n", version)
 	fmt.Printf("Open %s in your browser. Press Ctrl+C to quit.\n", url)

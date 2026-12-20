@@ -278,3 +278,14 @@ kbd { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .78rem; 
 .tpl-sources .btn-link { margin-left: auto; }
 .tpl-add { display: flex; gap: .6rem; align-items: center; }
 .tpl-add input { flex: 1; min-width: 14rem; }
+
+/* new release banner */
+.banner.update { background: color-mix(in srgb, var(--accent) 10%, var(--bg)); border-bottom-color: color-mix(in srgb, var(--accent) 35%, var(--bg)); }
+.banner.update .b-icon { color: var(--accent); }
+.banner.update a.btn-outline { text-decoration: none; color: inherit; display: inline-block; }
+.release-notes .release-list { max-height: 40vh; overflow-y: auto; }
+.release-notes .release { margin: .55rem 0 .2rem; padding-left: .7rem; border-left: 2px solid var(--border); max-width: 70rem; }
+.release-notes .release-head { font-weight: 600; }
+.release-notes .notes-h { font-weight: 600; margin-top: .35rem; }
+.release-notes .notes p { margin: .3rem 0; }
+.release-notes .notes ul { margin: .2rem 0; }

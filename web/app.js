@@ -6,6 +6,7 @@ const DOCS = "https://firefox-admin-docs.mozilla.org/reference/policies/";
 const STORE = "ffpg-state-v1";
 const TOUR_KEY = "ffpg-tour-v1"; // set once the guided tour was shown
 const SOURCES_KEY = "ffpg-template-sources"; // template repositories added in the page
+const UPDATE_KEY = "ffpg-update-dismissed"; // newest release tag the user closed the banner for
 const CHANNELS = [
   ["firefox", "Firefox"],
   ["firefox_esr", "Firefox ESR"],
@@ -1698,8 +1699,138 @@ function welcome(firstRun) {
   showNotice("info", "New: ready-made templates, and a short tour of the program.", [], [["Take the tour", startTour], ["Open templates", () => openPanel("tplPanel")]]);
 }
 
+// ---------- new release banner ----------
+// The program asks GitHub once per run for its releases. A banner names the
+// newest one and shows the notes of every release since the running version.
+async function checkUpdate() {
+  let u;
+  try { u = await (await fetch("/api/update")).json(); } catch (_) { return; }
+  if (!u || !u.available) return;
+  let dismissed = "";
+  try { dismissed = localStorage.getItem(UPDATE_KEY) || ""; } catch (_) { /* storage may be unavailable */ }
+  if (dismissed === u.latest) return;
+  renderUpdate(u);
+}
+
+function renderUpdate(u) {
+  showBannerIn($("updateBanner"), "update", (box) => {
+    const t = el("div", "b-text");
+    const more = u.newer.length > 1 ? ` ${u.newer.length} releases since yours.` : "";
+    t.append(el("div", "b-title", `A new version is out: ${u.latest} (you have ${u.current}).${more}`));
+    const d = el("details", "release-notes");
+    d.append(el("summary", null, u.newer.length > 1 ? "What's new in these releases" : `What's new in ${u.latest}`));
+    const list = el("div", "release-list");
+    for (const r of u.newer) list.append(releaseBlock(r));
+    d.append(list);
+    t.append(d);
+    const acts = el("div", "b-actions");
+    const dl = safeLink(u.url, "Download " + u.latest, "btn-outline btn-small");
+    if (dl) acts.append(dl);
+    const close = el("button", "icon-btn", "✕");
+    close.type = "button";
+    close.title = `Hide until a version newer than ${u.latest} is out`;
+    close.setAttribute("aria-label", "Dismiss");
+    close.addEventListener("click", () => {
+      try { localStorage.setItem(UPDATE_KEY, u.latest); } catch (_) { /* storage may be unavailable */ }
+      $("updateBanner").hidden = true;
+    });
+    acts.append(close);
+    box.append(el("span", "b-icon", "★"), t, acts);
+  });
+}
+
+function releaseBlock(r) {
+  const sec = el("section", "release");
+  const h = el("div", "release-head");
+  const title = r.name ? `${r.tag} · ${r.name}` : r.tag;
+  h.append(safeLink(r.url, title) || el("span", null, title));
+  if (r.published) {
+    const d = new Date(r.published);
+    if (!isNaN(d)) h.append(el("span", "muted small", " " + d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })));
+  }
+  sec.append(h);
+  sec.append(renderNotes(r.notes || "No release notes."));
+  return sec;
+}
+
+// safeLink makes a link that opens in a new tab, for https addresses only.
+function safeLink(href, text, cls) {
+  let u;
+  try { u = new URL(href); } catch (_) { return null; }
+  if (u.protocol !== "https:") return null;
+  const a = el("a", cls || null, text);
+  a.href = u.href;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  return a;
+}
+
+// renderNotes turns GitHub release notes (a little Markdown) into elements,
+// using text nodes only: headings, bullet lists, paragraphs and the marks inline knows.
+function renderNotes(md) {
+  const out = el("div", "notes");
+  let list = null;
+  let para = null;
+  for (const raw of md.replace(/\r/g, "").split("\n")) {
+    const line = raw.trim();
+    if (!line) { list = null; para = null; continue; }
+    let m;
+    if ((m = line.match(/^#{1,6}\s+(.*)$/))) {
+      list = null; para = null;
+      const h = el("div", "notes-h");
+      inline(h, m[1]);
+      out.append(h);
+    } else if ((m = line.match(/^[*-]\s+(.*)$/))) {
+      para = null;
+      if (!list) { list = el("ul"); out.append(list); }
+      const li = el("li");
+      inline(li, m[1]);
+      list.append(li);
+    } else {
+      list = null;
+      if (!para) { para = el("p"); out.append(para); } else para.append(document.createTextNode(" "));
+      inline(para, line);
+    }
+  }
+  return out;
+}
+
+// inline adds text with **bold**, *italic*, `code`, [named](https://…) and bare
+// https links to parent.
+function inline(parent, text) {
+  const token = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https:\/\/[^\s)]+\)|\*[^*\s][^*]*\*|https:\/\/[^\s)]+)/;
+  for (const bit of text.split(token)) {
+    if (!bit) continue;
+    let m;
+    if ((m = bit.match(/^\*\*([^*]+)\*\*$/))) {
+      const b = el("strong");
+      inline(b, m[1]);
+      parent.append(b);
+    } else if ((m = bit.match(/^`([^`]+)`$/))) {
+      parent.append(el("code", null, m[1]));
+    } else if ((m = bit.match(/^\[([^\]]+)\]\((https:\/\/[^\s)]+)\)$/))) {
+      parent.append(safeLink(m[2], m[1]) || document.createTextNode(m[1]));
+    } else if ((m = bit.match(/^\*([^*\s][^*]*)\*$/))) {
+      const i = el("em");
+      inline(i, m[1]);
+      parent.append(i);
+    } else if (bit.startsWith("https://")) {
+      parent.append(safeLink(bit, shortLink(bit)) || document.createTextNode(bit));
+    } else parent.append(document.createTextNode(bit));
+  }
+}
+
+// shortLink shows pull requests as #12 and comparisons as v1.2.0...v1.3.0.
+function shortLink(href) {
+  let m;
+  if ((m = href.match(/\/pull\/(\d+)\/?$/))) return "#" + m[1];
+  if ((m = href.match(/\/compare\/([^/]+)$/))) return m[1];
+  return href;
+}
+
 (async function main() {
   wire();
+  checkUpdate();
   let saved = {};
   let firstRun = false;
   try {
