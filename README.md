@@ -54,7 +54,7 @@ Behind a proxy, set `HTTPS_PROXY` before starting, for example:
 HTTPS_PROXY=http://proxy.example:8080 ./firefox-policy-generator-*-darwin-*
 ```
 
-The program starts a small web server on your own computer (`http://127.0.0.1:8765`) and opens it in your browser. Nothing is sent anywhere; the only downloads are Mozilla's policy reference and the template lists, all from GitHub. Close the window or press **Ctrl+C** to quit.
+The program starts a small web server on your own computer (`http://127.0.0.1:8765`) and opens it in your browser. Nothing is sent anywhere; the only downloads are Mozilla's policy reference, the template lists and the list of [new versions](#new-versions), all from GitHub. Close the window or press **Ctrl+C** to quit.
 
 ## Build a policy file
 
@@ -147,6 +147,10 @@ The list is in [`web/elux.json`](web/elux.json); a test checks that every name a
 
 The conflict rules are worked out each time the policy reference is loaded, from a live download or the built-in copy, so a newer reference brings its own rules. The program reads the description and notes of every policy and its fields, looking for sentences such as "Use 'X' instead", "This policy has no effect if X is set to false", "X takes precedence and this policy is ignored" and "This policy supersedes X". A few conflicts that Mozilla documents on its policy pages but not in the reference (for example the update policies under *DisableAppUpdate*) are kept in a short list in `conflicts.go`, and each is used only when both policies exist in the loaded reference. Rules that only apply to some extensions, fields or sites are left out, so a lock always means the whole setting is ignored.
 
+## New versions
+
+When the program starts, it asks GitHub (`api.github.com`) once whether a newer release is out. If there is one, a banner at the top names the new version and links to its download page. **What's new** opens the release notes of every release since the one you run, so you can see which features and fixes you would get. **✕** hides the banner until an even newer version comes out. The check is skipped with `-offline` or `-no-update-check`, and if GitHub can't be reached the program says nothing and works as usual.
+
 ## Command-line options
 
 ```
@@ -156,6 +160,8 @@ The conflict rules are worked out each time the policy reference is loaded, from
 -community-url   where to download the community templates from (default: the firefox/index.json of browser-policy-templates), for example a fork
 -sources-url     where to read the list of other template repositories from (default: the sources.json of browser-policy-templates)
 -offline         use the built-in copies of the policy reference and community templates instead of downloading them
+-no-update-check do not ask GitHub whether a newer version of this program is out
+-releases-url    where to ask for the list of releases (default: this repository's GitHub releases API)
 -version         print the version and exit
 ```
 
